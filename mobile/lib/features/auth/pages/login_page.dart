@@ -23,7 +23,17 @@ class LoginPage extends ConsumerWidget {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // ignore: prefer_interpolation_to_compose_strings
+              debugPrint('DIAG loading=' + state.isLoading.toString() +
+                  ' | media=' + MediaQuery.of(context).size.toString() +
+                  ' | dpr=' + MediaQuery.of(context).devicePixelRatio.toString() +
+                  ' | padding=' + MediaQuery.of(context).padding.toString() +
+                  ' | viewPadding=' + MediaQuery.of(context).viewPadding.toString() +
+                  ' | viewInsets=' + MediaQuery.of(context).viewInsets.toString() +
+                  ' | colConstraints=' + constraints.toString());
+              return Column(
             children: [
               const Spacer(flex: 2),
               // Logo — ganti dengan asset sesuai mockup (ikon kamera + lensa).
@@ -60,6 +70,8 @@ class LoginPage extends ConsumerWidget {
               ],
               const Spacer(),
             ],
+            );
+            },
           ),
         ),
       ),

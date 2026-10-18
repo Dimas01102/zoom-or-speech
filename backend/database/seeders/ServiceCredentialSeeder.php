@@ -13,6 +13,7 @@ class ServiceCredentialSeeder extends Seeder
             'Google ML Kit (OCR)',
             'Firebase Authentication',
             'flutter_tts',
+            'Backend API (Laravel)',
         ];
 
         foreach ($services as $nama) {

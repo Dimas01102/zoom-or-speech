@@ -34,7 +34,10 @@ class ServiceCredentialResource extends Resource
                     'aktif' => 'Aktif',
                     'nonaktif' => 'Nonaktif',
                 ])
-                ->required(),
+                // Status diisi otomatis oleh ServiceCredentialChecker setiap kali
+                // halaman API Key dibuka, jadi tidak bisa diedit manual.
+                ->disabled()
+                ->helperText('Diisi otomatis oleh sistem.'),
         ]);
     }
 
@@ -46,7 +49,7 @@ class ServiceCredentialResource extends Resource
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (string $state): string => $state === 'aktif' ? 'success' : 'danger'),
-                TextColumn::make('tanggal_diperbarui')->label('Diperbarui')->dateTime()->sortable(),
+                TextColumn::make('tanggal_diperbarui')->label('Terakhir dicek')->dateTime()->sortable(),
             ])
             ->actions([
                 EditAction::make(),

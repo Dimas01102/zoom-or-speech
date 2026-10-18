@@ -10,8 +10,17 @@ class UserSetting {
   factory UserSetting.fromJson(Map<String, dynamic> json) {
     return UserSetting(
       bahasa: json['bahasa'] as String? ?? defaultValue.bahasa,
-      kecepatanSuara: (json['kecepatan_suara'] as num?)?.toDouble() ?? defaultValue.kecepatanSuara,
+      kecepatanSuara:
+          _toDouble(json['kecepatan_suara']) ?? defaultValue.kecepatanSuara,
     );
+  }
+
+  /// Backend bisa mengirim angka sebagai num (JSON number) atau String
+  /// (kolom float PostgreSQL lewat PDO). Terima keduanya.
+  static double? _toDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value);
+    return null;
   }
 
   UserSetting copyWith({String? bahasa, double? kecepatanSuara}) {

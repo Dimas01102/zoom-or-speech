@@ -13,6 +13,12 @@ class UserSetting extends Model
 
     protected $fillable = ['id_setting', 'kecepatan_suara', 'bahasa'];
 
+    // PostgreSQL mengembalikan kolom float sebagai string lewat PDO.
+    // Cast ini memastikan JSON API berisi angka, bukan string.
+    protected $casts = [
+        'kecepatan_suara' => 'float',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class, 'id_setting', 'id_user');

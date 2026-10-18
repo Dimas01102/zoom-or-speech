@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../settings/providers/settings_provider.dart';
+import '../../../data/repositories/api_repository.dart';
 import '../providers/tts_provider.dart';
 import '../widgets/result_body.dart';
 import 'zoom_result_page.dart';
@@ -34,6 +35,13 @@ class _TtsResultPageState extends ConsumerState<TtsResultPage> {
       await controller.setLanguageFromBahasa(setting.bahasa);
       await controller.setSpeechRate(setting.kecepatanSuara);
       await controller.play(widget.recognizedText);
+
+      // Catat aktivitas 'tts' supaya admin bisa menilai status flutter_tts.
+      // Kegagalan logging tidak boleh mengganggu pemutaran suara.
+      if (!mounted) return;
+      try {
+        await ref.read(apiRepositoryProvider).logActivity('tts');
+      } catch (_) {}
     });
   }
 
