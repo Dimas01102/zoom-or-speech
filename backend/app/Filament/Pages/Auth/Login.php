@@ -9,14 +9,22 @@ use Filament\Pages\Auth\Login as BaseLogin;
 
 class Login extends BaseLogin
 {
+
     protected function getEmailFormComponent(): Component
     {
         return TextInput::make('username')
-            ->label('Username')
+            ->label(__('Username'))
+            ->placeholder('Masukkan username Anda')
             ->required()
             ->autocomplete()
             ->autofocus()
             ->extraInputAttributes(['tabindex' => 1]);
+    }
+
+    protected function getPasswordFormComponent(): Component
+    {
+        return parent::getPasswordFormComponent()
+            ->placeholder('Masukkan password Anda');
     }
 
     protected function getCredentialsFromFormData(array $data): array
@@ -27,15 +35,11 @@ class Login extends BaseLogin
         ];
     }
 
-    /**
-     * Tampilkan notifikasi saat login gagal (username / password salah),
-     * lalu tetap lempar validation error bawaan Filament.
-     */
     protected function throwFailureValidationException(): never
     {
         Notification::make()
             ->title('Login gagal')
-            ->body('Username atau password yang Anda masukkan salah.')
+            ->body('Nama Pengguna atau password yang Anda masukkan salah.')
             ->danger()
             ->send();
 

@@ -21,36 +21,54 @@ class KontenResource extends Resource
     protected static ?string $model = Konten::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-book-open';
-    protected static ?string $navigationLabel = 'Konten Tutorial';
-    protected static ?string $navigationGroup = 'Konten';
-    protected static ?string $modelLabel = 'Konten';
-    protected static ?string $pluralModelLabel = 'Konten Tutorial';
     protected static ?string $slug = 'konten';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('Konten Tutorial');
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return __('Konten');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('Konten');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Konten Tutorial');
+    }
 
     public static function form(Form $form): Form
     {
         return $form->schema([
             TextInput::make('judul')
-                ->label('Judul')
+                ->label(__('Judul'))
                 ->required()
                 ->maxLength(255)
                 ->columnSpanFull(),
 
             TextInput::make('video')
-                ->label('Link Video')
+                ->label(__('Link Video'))
                 ->required()
                 ->url()
                 ->maxLength(255)
                 ->columnSpanFull()
-                ->helperText('Contoh: https://www.youtube.com/watch?v=xxxx'),
+                ->helperText(__('Contoh: https://www.youtube.com/watch?v=xxxx')),
 
             Textarea::make('deskripsi')
-                ->label('Deskripsi / Isi Tutorial')
+                ->label(__('Deskripsi / Isi Tutorial'))
                 ->required()
                 ->rows(12)
                 ->columnSpanFull()
-                ->helperText('Teks ini ditampilkan di halaman detail tutorial pada aplikasi.'),
+                ->helperText(__('Teks ini ditampilkan di halaman detail tutorial pada aplikasi.')),
 
+            // Panduan format ini sengaja tidak diterjemahkan: kata kunci seperti
+            // "tags:", "#", "1. ... | ..." dan "-" adalah sintaks yang dibaca aplikasi.
             Placeholder::make('panduan_format')
                 ->hiddenLabel()
                 ->columnSpanFull()
@@ -75,28 +93,28 @@ class KontenResource extends Resource
             ->columns([
                 // Kolom Nomor (Menyesuaikan dengan halaman paginasi aktif)
                 TextColumn::make('no')
-                    ->label('No.')
+                    ->label(__('No.'))
                     ->getStateUsing(function ($rowLoop, $livewire) {
                         return $rowLoop->iteration + ($livewire->getTableRecordsPerPage() * ($livewire->getTablePage() - 1));
                     }),
 
                 TextColumn::make('judul')
-                    ->label('Judul')
+                    ->label(__('Judul'))
                     ->searchable()
                     ->wrap(),
 
                 TextColumn::make('video')
-                    ->label('Video')
+                    ->label(__('Video'))
                     ->limit(30)
                     ->url(fn (Konten $record): string => $record->video, shouldOpenInNewTab: true)
                     ->color('primary'),
 
                 TextColumn::make('diperbarui_oleh')
-                    ->label('Diperbarui Oleh')
+                    ->label(__('Diperbarui Oleh'))
                     ->toggleable(),
 
                 TextColumn::make('updated_at')
-                    ->label('Terakhir Diperbarui')
+                    ->label(__('Terakhir Diperbarui'))
                     ->dateTime()
                     ->sortable(),
             ])

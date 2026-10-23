@@ -73,8 +73,6 @@ class AppServiceProvider extends ServiceProvider
             return $user;
         });
 
-        // Audit log login Admin (session guard memicu event standar Laravel).
-        // id_user null karena Admin tidak ada di tabel user.
         Event::listen(Login::class, fn () => AuditLogger::log(null, 'login_success'));
         Event::listen(Failed::class, fn () => AuditLogger::log(null, 'login_failed'));
         Event::listen(Logout::class, fn () => AuditLogger::log(null, 'logout'));

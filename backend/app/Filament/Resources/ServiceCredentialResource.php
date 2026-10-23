@@ -17,27 +17,45 @@ class ServiceCredentialResource extends Resource
     protected static ?string $model = ServiceCredential::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-key';
-    protected static ?string $navigationLabel = 'API Key';
-    protected static ?string $navigationGroup = 'Sistem';
-    protected static ?string $modelLabel = 'Service Credential';
     protected static ?string $slug = 'api-key';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('Kredensial Layanan');
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return __('Sistem');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('Kredensial Layanan');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Kredensial Layanan');
+    }
 
     public static function form(Form $form): Form
     {
         return $form->schema([
             TextInput::make('nama_layanan')
-                ->label('Nama Layanan')
+                ->label(__('Nama Layanan'))
                 ->required()
                 ->maxLength(255),
             Select::make('status')
+                ->label(__('Status'))
                 ->options([
-                    'aktif' => 'Aktif',
-                    'nonaktif' => 'Nonaktif',
+                    'aktif' => __('Aktif'),
+                    'nonaktif' => __('Nonaktif'),
                 ])
                 // Status diisi otomatis oleh ServiceCredentialChecker setiap kali
                 // halaman API Key dibuka, jadi tidak bisa diedit manual.
                 ->disabled()
-                ->helperText('Diisi otomatis oleh sistem.'),
+                ->helperText(__('Diisi otomatis oleh sistem.')),
         ]);
     }
 
@@ -45,11 +63,18 @@ class ServiceCredentialResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('nama_layanan')->label('Nama Layanan')->searchable(),
+                TextColumn::make('nama_layanan')
+                    ->label(__('Nama Layanan'))
+                    ->searchable(),
                 TextColumn::make('status')
+                    ->label(__('Status'))
                     ->badge()
+                    ->formatStateUsing(fn (string $state): string => $state === 'aktif' ? __('Aktif') : __('Nonaktif'))
                     ->color(fn (string $state): string => $state === 'aktif' ? 'success' : 'danger'),
-                TextColumn::make('tanggal_diperbarui')->label('Terakhir dicek')->dateTime()->sortable(),
+                TextColumn::make('tanggal_diperbarui')
+                    ->label(__('Terakhir dicek'))
+                    ->dateTime()
+                    ->sortable(),
             ])
             ->actions([
                 EditAction::make(),

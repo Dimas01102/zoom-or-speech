@@ -4,11 +4,11 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\UserResource\Pages;
 use App\Models\User;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Tables\Actions\BulkActionGroup;
 use Filament\Tables\Actions\DeleteAction;
-use Filament\Tables\Actions\EditAction;
+use Filament\Tables\Actions\DeleteBulkAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -17,16 +17,32 @@ class UserResource extends Resource
     protected static ?string $model = User::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-users';
-    protected static ?string $navigationLabel = 'Kelola User';
-    protected static ?string $navigationGroup = 'Pengguna';
-    protected static ?string $modelLabel = 'User';
     protected static ?string $slug = 'kelola-user';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('Manajemen Pengguna');
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return __('Pengguna');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('Pengguna');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Pengguna');
+    }
 
     public static function form(Form $form): Form
     {
         return $form->schema([
-            TextInput::make('username')->required()->maxLength(255),
-            TextInput::make('email')->email()->maxLength(255),
+            // Form dikosongkan/dihapus karena edit dinonaktifkan
         ]);
     }
 
@@ -34,14 +50,25 @@ class UserResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('username')->searchable(),
-                TextColumn::make('email')->searchable(),
-                TextColumn::make('tanggal_dibuat')->label('Tanggal Daftar')->dateTime()->sortable(),
+                TextColumn::make('username')
+                    ->label(__('Nama Pengguna'))
+                    ->searchable(),
+                TextColumn::make('email')
+                    ->label(__('Email'))
+                    ->searchable(),
+                TextColumn::make('tanggal_dibuat')
+                    ->label(__('Tanggal Daftar'))
+                    ->dateTime()
+                    ->sortable(),
             ])
             ->actions([
-                EditAction::make(),
                 // Cascade hapus user_setting ditegakkan lewat FK cascadeOnDelete.
                 DeleteAction::make(),
+            ])
+            ->bulkActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
+                ]),
             ]);
     }
 
@@ -51,11 +78,15 @@ class UserResource extends Resource
         return false;
     }
 
+    public static function canEdit($record): bool
+    {
+        return false;
+    }
+
     public static function getPages(): array
     {
         return [
             'index' => Pages\ListUsers::route('/'),
-            'edit' => Pages\EditUser::route('/{record}/edit'),
         ];
     }
 }

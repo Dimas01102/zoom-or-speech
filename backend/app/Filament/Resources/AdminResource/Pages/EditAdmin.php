@@ -10,6 +10,11 @@ class EditAdmin extends EditRecord
 {
     protected static string $resource = AdminResource::class;
 
+    public function getTitle(): string
+    {
+        return __('Ubah Admin');
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -21,6 +26,22 @@ class EditAdmin extends EditRecord
                         $guard->logout();
                     }
                 }),
+        ];
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
+
+    /**
+     * Mengubah label tombol aksi di bawah form edit (Simpan & Batal)
+     */
+    protected function getFormActions(): array
+    {
+        return [
+            $this->getSaveFormAction()->label(__('Simpan Perubahan')),
+            $this->getCancelFormAction()->label(__('Batal')),
         ];
     }
 }

@@ -13,7 +13,7 @@ class ListKonten extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make()->label('Tambah Konten'),
+            CreateAction::make()->label(__('Tambah Konten')),
         ];
     }
 }

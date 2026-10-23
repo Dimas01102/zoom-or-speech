@@ -17,26 +17,45 @@ class AdminResource extends Resource
     protected static ?string $model = Admin::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-shield-check';
-    protected static ?string $navigationLabel = 'Manajemen Admin';
-    protected static ?string $navigationGroup = 'Sistem';
-    protected static ?string $modelLabel = 'Admin';
     protected static ?string $slug = 'manajemen-admin';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('Manajemen Admin');
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return __('Sistem');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('Admin');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Admin');
+    }
 
     public static function form(Form $form): Form
     {
         return $form->schema([
             TextInput::make('username')
+                ->label(__('Username'))
                 ->required()
                 ->maxLength(255)
                 ->unique(ignoreRecord: true),
             TextInput::make('password')
+                ->label(__('Kata Sandi'))
                 ->password()
                 ->revealable()
                 ->required(fn (string $context): bool => $context === 'create')
                 ->minLength(8)
                 ->dehydrated(fn ($state) => filled($state))
                 ->dehydrateStateUsing(fn ($state) => bcrypt($state))
-                ->helperText('Kosongkan kalau tidak mau ganti password.'),
+                ->helperText(__('Kosongkan kalau tidak mau ganti password.')),
         ]);
     }
 
@@ -44,15 +63,17 @@ class AdminResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('username')->searchable(),
-                TextColumn::make('created_at')->label('Dibuat')->dateTime()->sortable(),
+                TextColumn::make('username')
+                    ->label(__('Username'))
+                    ->searchable(),
+                TextColumn::make('created_at')
+                    ->label(__('Dibuat'))
+                    ->dateTime()
+                    ->sortable(),
             ])
             ->actions([
                 EditAction::make(),
                 DeleteAction::make()
-                    // Sesuai instruksi: hapus akun sendiri, admin lain
-                    // masih ada -> paksa logout. AdminPolicy@delete yang
-                    // menolak kalau ini satu-satunya admin tersisa.
                     ->after(function ($record) {
                         if ((string) auth('admin')->id() === (string) $record->getKey()) {
                             /** @var \Illuminate\Contracts\Auth\StatefulGuard $guard */

@@ -30,4 +30,9 @@ class EditKonten extends EditRecord
     {
         AuditLogger::log(null, 'konten_updated');
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

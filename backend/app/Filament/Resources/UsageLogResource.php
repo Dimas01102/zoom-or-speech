@@ -17,41 +17,75 @@ class UsageLogResource extends Resource
     protected static ?string $model = UsageLog::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-exclamation-triangle';
-    protected static ?string $navigationLabel = 'Log Aktivitas';
-    protected static ?string $navigationGroup = 'Pemantauan';
-    protected static ?string $modelLabel = 'Log Aktivitas';
     protected static ?string $slug = 'log-aktivitas';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('Log Aktivitas');
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return __('Pemantauan');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('Log Aktivitas');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Log Aktivitas');
+    }
+
+    /**
+     * Daftar jenis aktivitas (nilai di database => label tampilan).
+     * Dipakai bersama oleh kolom tabel dan filter supaya tidak ditulis dua kali.
+     *
+     * @return array<string, string>
+     */
+    protected static function jenisAktivitasOptions(): array
+    {
+        return [
+            'login_success' => __('Login Berhasil'),
+            'login_failed' => __('Login Gagal'),
+            'logout' => __('Logout'),
+            'error' => __('Error'),
+            'access_denied' => __('Akses Ditolak'),
+            'history_created' => __('Scan Baru'),
+            'history_deleted' => __('Hapus Riwayat'),
+            'setting_updated' => __('Ubah Setting'),
+            'user_updated' => __('Ubah User'),
+            'user_deleted' => __('Hapus User'),
+            'konten_created' => __('Tambah Konten'),
+            'konten_updated' => __('Ubah Konten'),
+            'konten_deleted' => __('Hapus Konten'),
+            'credential_updated' => __('Ubah API Key'),
+        ];
+    }
 
     public static function table(Table $table): Table
     {
         return $table
             ->defaultSort('waktu', 'desc')
             ->columns([
-                TextColumn::make('id_user')->label('ID User'),
+                TextColumn::make('id_user')
+                    ->label(__('ID User')),
                 TextColumn::make('jenis_aktivitas')
+                    ->label(__('Jenis Aktivitas'))
                     ->badge()
+                    ->formatStateUsing(fn (string $state): string => static::jenisAktivitasOptions()[$state] ?? $state)
                     ->color(fn (string $state): string => $state === 'error' ? 'danger' : 'gray'),
-                TextColumn::make('waktu')->dateTime()->sortable(),
+                TextColumn::make('waktu')
+                    ->label(__('Waktu'))
+                    ->dateTime()
+                    ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('jenis_aktivitas')
-                    ->label('Jenis Aktivitas')
-                    ->options([
-                        'login_success' => 'Login Berhasil',
-                        'login_failed' => 'Login Gagal',
-                        'logout' => 'Logout',
-                        'error' => 'Error',
-                        'access_denied' => 'Akses Ditolak',
-                        'history_created' => 'Scan Baru',
-                        'history_deleted' => 'Hapus Riwayat',
-                        'setting_updated' => 'Ubah Setting',
-                        'user_updated' => 'Ubah User',
-                        'user_deleted' => 'Hapus User',
-                        'konten_created' => 'Tambah Konten',
-                        'konten_updated' => 'Ubah Konten',
-                        'konten_deleted' => 'Hapus Konten',
-                        'credential_updated' => 'Ubah API Key',
-                    ]),
+                    ->label(__('Jenis Aktivitas'))
+                    ->options(static::jenisAktivitasOptions()),
             ])
             ->actions([
                 DeleteAction::make(),
