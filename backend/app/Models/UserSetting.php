@@ -19,6 +19,8 @@ class UserSetting extends Model
         'kecepatan_suara' => 'float',
     ];
 
+    protected $connection = 'pgsql_lansia';
+    
     public function user()
     {
         return $this->belongsTo(User::class, 'id_setting', 'id_user');

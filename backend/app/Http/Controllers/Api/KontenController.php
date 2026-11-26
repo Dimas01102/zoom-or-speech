@@ -12,7 +12,7 @@ class KontenController extends Controller
         $this->authorize('viewAny', Konten::class);
 
         return response()->json(
-            Konten::orderByDesc('updated_at')->get(),
+            Konten::on('pgsql_lansia')->orderByDesc('updated_at')->get(),
         );
     }
 }

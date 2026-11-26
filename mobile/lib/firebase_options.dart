@@ -17,10 +17,7 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
@@ -51,6 +48,15 @@ class DefaultFirebaseOptions {
         );
     }
   }
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyA0L4Eu9B136KLouMrwwBHqhpKXT9FHFBc',
+    appId: '1:375206300432:web:7235a38572be27dce33395',
+    messagingSenderId: '375206300432',
+    projectId: 'zoom-or-speech-a7d64',
+    authDomain: 'zoom-or-speech-a7d64.firebaseapp.com',
+    storageBucket: 'zoom-or-speech-a7d64.firebasestorage.app',
+  );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDYLrsKf9d6hZ4PsMmeeAZgGHCd44qSmP4',

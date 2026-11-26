@@ -11,6 +11,8 @@ class User extends Model implements AuthenticatableContract
     use Authenticatable;
 
     protected $table = 'user';
+    protected $connection = 'pgsql_admin';
+    
     protected $primaryKey = 'id_user';
     public $timestamps = false;
 

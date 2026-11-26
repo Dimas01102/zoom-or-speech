@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class History extends Model
 {
     protected $table = 'history';
+    protected $connection = 'pgsql_lansia';
     protected $primaryKey = 'id_history';
     public $timestamps = false;
 

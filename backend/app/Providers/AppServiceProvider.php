@@ -23,7 +23,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Guard user: verifikasi Firebase ID Token per request, lalu cocokkan
-        // firebase_uid ke tabel user. Bukan session, bukan Sanctum.
+        // firebase_uid ke tabel user melalui koneksi pgsql_lansia (svc_lansia).
+        // Bukan session, bukan Sanctum.
         Auth::viaRequest('firebase', function ($request) {
             $token = $request->bearerToken();
             if (!$token) {
@@ -34,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
                 $verified = app(FirebaseAuth::class)->verifyIdToken($token);
                 $claims = $verified->claims();
                 $uid = $claims->get('sub');
-                // Token Google membawa email & name, token tamu (anonymous) tidak.
+                // Token Google membawa email & name, token tamu (anonymous/guest) tidak.
                 $email = $claims->get('email', null);
                 $name = $claims->get('name', null);
             } catch (\Throwable $e) {
@@ -43,14 +44,21 @@ class AppServiceProvider extends ServiceProvider
             }
 
             try {
-                $user = User::firstOrCreate(
+                $user = User::on('pgsql_lansia')->firstOrCreate(
                     ['firebase_uid' => $uid],
-                    ['username' => $name ?: 'Pengguna', 'email' => $email ?: null, 'tanggal_dibuat' => now()],
+                    [
+                        'username' => $name ?: 'Pengguna',
+                        'email' => $email ?: null,
+                        'tanggal_dibuat' => now(),
+                    ],
                 );
             } catch (UniqueConstraintViolationException $e) {
                 // Request lain (mis. auth/login) baru saja membuat user yang sama.
-                $user = User::where('firebase_uid', $uid)->first() ?? throw $e;
+                $user = User::on('pgsql_lansia')->where('firebase_uid', $uid)->first() ?? throw $e;
             }
+
+            // Pastikan instance model memakai koneksi pgsql_lansia untuk operasi lanjutan.
+            $user->setConnection('pgsql_lansia');
 
             // Lengkapi data yang masih kosong dari token (tanpa menimpa yang sudah terisi).
             if (!$user->wasRecentlyCreated) {
@@ -65,7 +73,7 @@ class AppServiceProvider extends ServiceProvider
                     try {
                         $user->update($fill);
                     } catch (\Throwable $ignored) {
-                        // memastikan agar tidak gagal isi profil membuat request ditolak.
+                        // Memastikan kegagalan isi profil tidak membuat request ditolak.
                     }
                 }
             }
