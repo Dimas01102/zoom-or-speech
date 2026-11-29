@@ -1,0 +1,67 @@
+services:
+  app:
+    build: .
+    container_name: jelas_app
+    restart: unless-stopped
+    env_file: .env.docker
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: db_jelas
+      DB_USERNAME: postgres
+      DB_PASSWORD: "12345678"
+      RUN_MIGRATIONS: "true"
+      RUN_SEEDER: "false" 
+    volumes:
+      - public_data:/shared-public
+      - jelas_storage:/var/www/html/storage
+      - ./secrets:/var/www/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - jelas_net
+
+  nginx:
+    image: nginx:latest
+    container_name: jelas_nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - public_data:/var/www/html/public:ro
+    depends_on:
+      - app
+    networks:
+      - jelas_net
+
+  db:
+    image: postgres:18
+    container_name: jelas_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: db_jelas
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "12345678"
+    ports:
+      - "5434:5432"   # opsional, port host 5434 (5432 dan 5433 dipakai PostgreSQL lokal)
+    volumes:
+      - pgdata:/var/lib/postgresql   # postgres 18: mount ke /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_jelas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - jelas_net
+
+volumes:
+  pgdata:
+  public_data:
+  jelas_storage:
+
+networks:
+  jelas_net:
+    driver: bridge

@@ -20,4 +20,9 @@ class EditServiceCredential extends EditRecord
         $data['tanggal_diperbarui'] = now();
         return $data;
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

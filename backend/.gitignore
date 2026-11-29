@@ -23,3 +23,10 @@ yarn-error.log
 /.zed
 
 /storage/app/service-account.json
+
+# Docker
+/.env.docker
+/secrets/
+/storage/app/firebase/
+*.tar
+/jelas-docker-bundle.zip

@@ -23,6 +23,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
   final GlobalKey _previewAreaKey = GlobalKey();
   Offset? _focusPoint;
   Timer? _focusIndicatorTimer;
+  double _baseZoom = 1.0; // zoom saat pinch dimulai
   bool _chosen = false;
   bool _fresh = false; // true setelah state scan lama dibersihkan
 
@@ -31,7 +32,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
     super.initState();
     Future.microtask(() {
       final c = ref.read(scanControllerProvider.notifier);
-      // State provider ini hidup terus; bersihkan sisa scan sebelumnya dulu.
+      // State provider ini bersihkan sisa scan sebelumnya dulu
       c.reset();
       if (mounted) setState(() => _fresh = true);
       c.initCamera();
@@ -166,6 +167,15 @@ class _ScanPageState extends ConsumerState<ScanPage> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTapUp: showPreview && !captured ? (d) => _handleTapToFocus(d, controller) : null,
+                    // Pinch dengan dua jari untuk atur zoom, seperti kamera HP.
+                    onScaleStart: showPreview && !captured
+                        ? (_) => _baseZoom = ref.read(scanControllerProvider).zoomLevel
+                        : null,
+                    onScaleUpdate: showPreview && !captured
+                        ? (d) {
+                            if (d.pointerCount >= 2) controller.setZoom(_baseZoom * d.scale);
+                          }
+                        : null,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -180,6 +190,20 @@ class _ScanPageState extends ConsumerState<ScanPage> {
                         else
                           const Center(
                             child: CircularProgressIndicator(color: Colors.white),
+                          ),
+                        if (showPreview && !captured && state.maxZoom >= 2.0)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 16,
+                            child: Center(
+                              child: _ZoomBar(
+                                zoom: state.zoomLevel,
+                                min: state.minZoom,
+                                max: state.maxZoom,
+                                onSelect: controller.setZoom,
+                              ),
+                            ),
                           ),
                         if (_focusPoint != null && !captured)
                           Positioned(
@@ -281,6 +305,94 @@ class _ScanPageState extends ConsumerState<ScanPage> {
     _focusIndicatorTimer?.cancel();
     ref.read(cameraServiceProvider).dispose();
     super.dispose();
+  }
+}
+
+/// Pilihan zoom 1x / 2x / 5x / 10x. Hanya menampilkan yang didukung kamera.
+/// Chip aktif menampilkan nilai zoom sebenarnya (mis. 3.4x saat pinch).
+class _ZoomBar extends StatelessWidget {
+  const _ZoomBar({
+    required this.zoom,
+    required this.min,
+    required this.max,
+    required this.onSelect,
+  });
+
+  final double zoom;
+  final double min;
+  final double max;
+  final ValueChanged<double> onSelect;
+
+  static const _presets = [1.0, 2.0, 5.0, 10.0];
+
+  static String _fmt(double v) =>
+      v == v.roundToDouble() ? '${v.toInt()}x' : '${v.toStringAsFixed(1)}x';
+
+  @override
+  Widget build(BuildContext context) {
+    final presets = _presets.where((p) => p >= min - 0.001 && p <= max + 0.001).toList();
+    if (presets.length < 2) return const SizedBox.shrink();
+
+    var activeIndex = 0;
+    var best = double.infinity;
+    for (var i = 0; i < presets.length; i++) {
+      final d = (presets[i] - zoom).abs();
+      if (d < best) {
+        best = d;
+        activeIndex = i;
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < presets.length; i++)
+            _chip(
+              presets[i],
+              active: i == activeIndex,
+              label: i == activeIndex && (presets[i] - zoom).abs() >= 0.05
+                  ? _fmt(double.parse(zoom.toStringAsFixed(1)))
+                  : _fmt(presets[i]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(double value, {required bool active, required String label}) {
+    return Semantics(
+      button: true,
+      label: 'Zoom ${_fmt(value)}',
+      excludeSemantics: true,
+      child: Material(
+        color: active ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => onSelect(value),
+          child: SizedBox(
+            height: 44,
+            width: 54,
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: active ? AppColors.textPrimary : Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

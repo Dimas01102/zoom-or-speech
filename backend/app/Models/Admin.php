@@ -19,6 +19,9 @@ class Admin extends Model implements AuthenticatableContract, FilamentUser, HasN
     protected $fillable = ['username', 'password'];
     protected $hidden = ['password'];
 
+    // Password otomatis di-hash bcrypt saat di-set lewat Eloquent.
+    protected $casts = ['password' => 'hashed'];
+
     public function canAccessPanel(Panel $panel): bool
     {
         return true;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:camera/camera.dart';
 import 'package:flutter/widgets.dart' show Offset;
 
@@ -6,9 +8,18 @@ class CameraService {
   bool _isTorchOn = false;
   DateTime? _lastManualFocusAt;
 
+  /// Batas atas zoom aplikasi
+  static const double _zoomCap = 10.0;
+  double _minZoom = 1.0;
+  double _maxZoom = 1.0;
+  double _zoomLevel = 1.0;
+
   CameraController? get controller => _controller;
   bool get isTorchOn => _isTorchOn;
   bool get isInitialized => _controller?.value.isInitialized ?? false;
+  double get minZoom => _minZoom;
+  double get maxZoom => _maxZoom;
+  double get zoomLevel => _zoomLevel;
 
   Future<void> initialize() async {
     final cameras = await availableCameras();
@@ -22,14 +33,37 @@ class CameraService {
       ResolutionPreset.max,
       enableAudio: false,
     );
-
     await _controller!.initialize();
     try {
       await _controller!.setFocusMode(FocusMode.auto);
       await _controller!.setExposureMode(ExposureMode.auto);
+    } catch (_) {}
+
+    // Baca rentang zoom yang didukung kamera ini, lalu mulai dari 1x.
+    try {
+      final deviceMin = await _controller!.getMinZoomLevel();
+      final deviceMax = await _controller!.getMaxZoomLevel();
+      _minZoom = deviceMin;
+      _maxZoom = math.max(deviceMin, math.min(deviceMax, _zoomCap));
+      _zoomLevel = 1.0.clamp(_minZoom, _maxZoom).toDouble();
+      await _controller!.setZoomLevel(_zoomLevel);
     } catch (_) {
-      
+      _minZoom = 1.0;
+      _maxZoom = 1.0;
+      _zoomLevel = 1.0;
     }
+  }
+
+  /// Atur zoom (dipakai tombol 1x/2x/5x/10x dan pinch). Nilai dibatasi ke
+  /// rentang yang didukung kamera, maksimal 10x.
+  Future<void> setZoom(double level) async {
+    if (_controller == null || !isInitialized) return;
+    final target = level.clamp(_minZoom, _maxZoom).toDouble();
+    if ((target - _zoomLevel).abs() < 0.01) return;
+    _zoomLevel = target;
+    try {
+      await _controller!.setZoomLevel(target);
+    } catch (_) {}
   }
 
   Future<void> toggleTorch() async {
@@ -48,9 +82,7 @@ class CameraService {
       await _controller!.setFocusPoint(point);
       await _controller!.setExposurePoint(point);
       _lastManualFocusAt = DateTime.now();
-    } catch (_) {
-
-    }
+    } catch (_) {}
   }
 
   Future<XFile> takePicture() async {

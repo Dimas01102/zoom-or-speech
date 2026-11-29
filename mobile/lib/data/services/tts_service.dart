@@ -4,12 +4,17 @@ import 'package:flutter_tts/flutter_tts.dart';
 class TtsService {
   TtsService() {
     _tts.setCompletionHandler(() => _onComplete?.call());
+    _tts.setStartHandler(() => _onStart?.call());
   }
 
   final FlutterTts _tts = FlutterTts();
   void Function()? _onComplete;
+  void Function()? _onStart;
 
   set onComplete(void Function() callback) => _onComplete = callback;
+
+  /// Dipanggil saat mesin suara benar benar mulai bicara.
+  set onStart(void Function() callback) => _onStart = callback;
 
   Future<void> setLanguage(String languageCode) => _tts.setLanguage(languageCode);
 

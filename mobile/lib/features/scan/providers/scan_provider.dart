@@ -32,6 +32,9 @@ class ScanState {
     this.isCameraReady = false,
     this.isTorchOn = false,
     this.isProcessing = false,
+    this.zoomLevel = 1.0,
+    this.minZoom = 1.0,
+    this.maxZoom = 1.0,
     this.errorMessage,
     this.capturedImagePath,
     this.recognizedText,
@@ -40,6 +43,9 @@ class ScanState {
   final bool isCameraReady;
   final bool isTorchOn;
   final bool isProcessing;
+  final double zoomLevel;
+  final double minZoom;
+  final double maxZoom;
   final String? errorMessage;
   final String? capturedImagePath;
   final String? recognizedText;
@@ -48,6 +54,9 @@ class ScanState {
     bool? isCameraReady,
     bool? isTorchOn,
     bool? isProcessing,
+    double? zoomLevel,
+    double? minZoom,
+    double? maxZoom,
     String? errorMessage,
     String? capturedImagePath,
     String? recognizedText,
@@ -56,6 +65,9 @@ class ScanState {
       isCameraReady: isCameraReady ?? this.isCameraReady,
       isTorchOn: isTorchOn ?? this.isTorchOn,
       isProcessing: isProcessing ?? this.isProcessing,
+      zoomLevel: zoomLevel ?? this.zoomLevel,
+      minZoom: minZoom ?? this.minZoom,
+      maxZoom: maxZoom ?? this.maxZoom,
       errorMessage: errorMessage,
       capturedImagePath: capturedImagePath ?? this.capturedImagePath,
       recognizedText: recognizedText ?? this.recognizedText,
@@ -87,7 +99,12 @@ class ScanController extends StateNotifier<ScanState> {
   Future<void> initCamera() async {
     try {
       await _camera.initialize();
-      state = state.copyWith(isCameraReady: true);
+      state = state.copyWith(
+        isCameraReady: true,
+        zoomLevel: _camera.zoomLevel,
+        minZoom: _camera.minZoom,
+        maxZoom: _camera.maxZoom,
+      );
     } catch (e, st) {
       debugPrint('ScanController.initCamera error: $e\n$st');
       state = state.copyWith(
@@ -100,6 +117,14 @@ class ScanController extends StateNotifier<ScanState> {
   Future<void> toggleTorch() async {
     await _camera.toggleTorch();
     state = state.copyWith(isTorchOn: _camera.isTorchOn);
+  }
+
+  /// Atur zoom sebelum foto (tombol 1x/2x/5x/10x atau pinch).
+  Future<void> setZoom(double level) async {
+    await _camera.setZoom(level);
+    if (_camera.zoomLevel != state.zoomLevel) {
+      state = state.copyWith(zoomLevel: _camera.zoomLevel);
+    }
   }
 
   /// [point] relatif 0.0-1.0, dipanggil pas user tap layar kamera utk
@@ -155,14 +180,20 @@ class ScanController extends StateNotifier<ScanState> {
     }
   }
 
-  /// Dipanggil saat ScanPage dibuka: bersihkan sisa scan sebelumnya total
+  /// Dipanggil saat ScanPage dibuka bersihkan sisa scan sebelumnya total
   /// (copyWith tidak bisa mengosongkan field jadi null).
   void reset() {
     state = const ScanState();
   }
 
-  /// Ambil ulang foto buang hasil, kamera tetap siap.
+  /// Ambil ulang foto 
   void retake() {
-    state = ScanState(isCameraReady: state.isCameraReady, isTorchOn: state.isTorchOn);
+    state = ScanState(
+      isCameraReady: state.isCameraReady,
+      isTorchOn: state.isTorchOn,
+      zoomLevel: state.zoomLevel,
+      minZoom: state.minZoom,
+      maxZoom: state.maxZoom,
+    );
   }
 }
