@@ -29,9 +29,12 @@ class AppColors {
 class AppTheme {
   AppTheme._();
 
+  static const String fontFamily = 'Poppins';
+
   static ThemeData get light {
     return ThemeData(
       useMaterial3: true,
+      fontFamily: fontFamily,
       scaffoldBackgroundColor: AppColors.background,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.primary,
@@ -42,15 +45,18 @@ class AppTheme {
       // Ukuran teks & target umum
       textTheme: const TextTheme(
         headlineMedium: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 24,
           fontWeight: FontWeight.bold,
           color: AppColors.textPrimary,
         ),
         bodyLarge: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 18,
           color: AppColors.textPrimary,
         ),
         bodyMedium: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 16,
           color: AppColors.textSecondary,
         ),
@@ -60,7 +66,11 @@ class AppTheme {
           minimumSize: const Size(double.infinity, 56),
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         ),
       ),
