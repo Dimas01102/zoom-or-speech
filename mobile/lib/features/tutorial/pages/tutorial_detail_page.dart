@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/konten.dart';
+import '../../../shared/main_nav_bar.dart';
 import '../../scan/pages/camera_permission_page.dart';
 
 /// Kontak bantuan, mis. 'mailto:admin@contoh.com' 
@@ -12,7 +13,7 @@ import '../../scan/pages/camera_permission_page.dart';
 const String _kSupportUrl = '';
 
 /// Detail satu konten tutorial. Video dibuka via browser/app YouTube
-/// eksternal (bukan embed player), supaya nggak perlu dependency player berat.
+/// eksternal (bukan embed player)
 class TutorialDetailPage extends ConsumerWidget {
   const TutorialDetailPage({super.key, required this.konten});
 
@@ -80,9 +81,19 @@ class TutorialDetailPage extends ConsumerWidget {
           child: Divider(height: 1, color: AppColors.cardBorder),
         ),
       ),
+      floatingActionButton: const MainScanFab(),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: MainBottomBar(
+        selectedIndex: 2,
+        onSelect: (i) {
+          if (selectMainTab(context, ref, i)) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
+        },
+      ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
           children: [
             if (konten.video.isNotEmpty) ...[
               _VideoCard(
