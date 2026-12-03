@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
@@ -7,6 +8,11 @@ class CameraService {
   CameraController? _controller;
   bool _isTorchOn = false;
   DateTime? _lastManualFocusAt;
+  Timer? _refocusTimer;
+
+  /// Titik fokus terakhir yang diketuk pengguna, relatif terhadap area pratinjau (0..1).
+  Offset? _userFocusPoint;
+  DateTime? _userFocusAt;
 
   /// Batas atas zoom aplikasi
   static const double _zoomCap = 10.0;
@@ -21,6 +27,14 @@ class CameraService {
   double get maxZoom => _maxZoom;
   double get zoomLevel => _zoomLevel;
 
+  /// Titik fokus pilihan pengguna bila diketuk dalam 15 detik terakhir, selain
+  /// itu bernilai null. Digunakan OCR untuk menentukan teks yang dituju.
+  Offset? get recentFocusPoint {
+    final at = _userFocusAt;
+    if (_userFocusPoint == null || at == null) return null;
+    return DateTime.now().difference(at) <= const Duration(seconds: 15) ? _userFocusPoint : null;
+  }
+
   Future<void> initialize() async {
     final cameras = await availableCameras();
     final backCamera = cameras.firstWhere(
@@ -30,13 +44,19 @@ class CameraService {
 
     _controller = CameraController(
       backCamera,
-      ResolutionPreset.max,
+      // ultraHigh (sekitar 8 MP) sudah memadai untuk OCR. Preset max dapat
+      // menghasilkan 50-108 MP pada sebagian perangkat sehingga memperlambat
+      // pemrosesan dan menambah penggunaan memori tanpa menambah detail teks.
+      ResolutionPreset.ultraHigh,
       enableAudio: false,
     );
     await _controller!.initialize();
     try {
       await _controller!.setFocusMode(FocusMode.auto);
       await _controller!.setExposureMode(ExposureMode.auto);
+      // Mode flash bawaan plugin adalah auto, yang dapat menimbulkan pantulan
+      // pada permukaan mengkilap. Penerangan hanya diaktifkan melalui torch.
+      await _controller!.setFlashMode(FlashMode.off);
     } catch (_) {}
 
     // Baca rentang zoom yang didukung kamera ini, lalu mulai dari 1x.
@@ -64,6 +84,26 @@ class CameraService {
     try {
       await _controller!.setZoomLevel(target);
     } catch (_) {}
+    _scheduleRefocus();
+  }
+
+  /// Memfokuskan ulang setelah perubahan zoom berhenti, agar fokus mengikuti
+  /// jarak objek yang baru.
+  void _scheduleRefocus() {
+    _refocusTimer?.cancel();
+    _refocusTimer = Timer(const Duration(milliseconds: 450), () {
+      final p = recentFocusPoint ?? const Offset(0.5, 0.5);
+      _applyFocus(p);
+    });
+  }
+
+  Future<void> _applyFocus(Offset point) async {
+    if (_controller == null || !isInitialized) return;
+    try {
+      await _controller!.setFocusPoint(point);
+      await _controller!.setExposurePoint(point);
+      _lastManualFocusAt = DateTime.now();
+    } catch (_) {}
   }
 
   Future<void> toggleTorch() async {
@@ -77,12 +117,10 @@ class CameraService {
   /// [point] relatif 0.0-1.0 terhadap area preview (bukan pixel layar).
   /// Dipanggil saat user tap layar utk fokus manual ke bagian teks tertentu.
   Future<void> focusAndExposeAt(Offset point) async {
-    if (_controller == null || !isInitialized) return;
-    try {
-      await _controller!.setFocusPoint(point);
-      await _controller!.setExposurePoint(point);
-      _lastManualFocusAt = DateTime.now();
-    } catch (_) {}
+    _refocusTimer?.cancel();
+    _userFocusPoint = point;
+    _userFocusAt = DateTime.now();
+    await _applyFocus(point);
   }
 
   Future<XFile> takePicture() async {
@@ -102,6 +140,7 @@ class CameraService {
   }
 
   Future<void> dispose() async {
+    _refocusTimer?.cancel();
     await _controller?.dispose();
     _controller = null;
   }

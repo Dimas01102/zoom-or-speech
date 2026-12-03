@@ -13,3 +13,7 @@ docker-compose.yml
 *.zip
 storage/app/firebase
 bootstrap/cache/*.php
+*.tar
+*.tar
+php
+_probe.php

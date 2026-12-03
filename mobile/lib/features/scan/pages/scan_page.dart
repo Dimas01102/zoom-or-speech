@@ -76,6 +76,14 @@ class _ScanPageState extends ConsumerState<ScanPage> {
     });
   }
 
+  /// Rasio lebar terhadap tinggi area pratinjau. Digunakan OCR untuk
+  /// membatasi pembacaan pada bagian yang terlihat pengguna.
+  double? _viewportAspect() {
+    final box = _previewAreaKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || box.size.height <= 0) return null;
+    return box.size.width / box.size.height;
+  }
+
   /// User pilih Zoom / Suara setelah foto. History disimpan di background,
   /// halaman hasil langsung dibuka.
   void _choose(OutputMode mode) {
@@ -265,7 +273,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
               // Tombol capture
               GestureDetector(
                 onTap: state.isCameraReady && !state.isProcessing
-                    ? controller.captureAndRecognize
+                    ? () => controller.captureAndRecognize(viewportAspect: _viewportAspect())
                     : null,
                 child: Container(
                   height: 72,

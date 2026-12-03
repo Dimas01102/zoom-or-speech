@@ -135,7 +135,10 @@ class ScanController extends StateNotifier<ScanState> {
 
   /// Foto + OCR saja. History disimpan belakangan lewat [saveHistory],
   /// setelah user memilih Zoom atau Suara.
-  Future<void> captureAndRecognize() async {
+  ///
+  /// [viewportAspect] adalah rasio lebar terhadap tinggi area pratinjau,
+  /// digunakan agar OCR hanya membaca bagian yang terlihat pengguna.
+  Future<void> captureAndRecognize({double? viewportAspect}) async {
     if (!state.isCameraReady || state.isProcessing) return;
     state = state.copyWith(isProcessing: true, errorMessage: null);
 
@@ -143,12 +146,28 @@ class ScanController extends StateNotifier<ScanState> {
     late final String text;
     try {
       file = await _camera.takePicture();
-      text = await _ocr.recognizeFromFile(file.path);
+      final focus = _camera.recentFocusPoint;
+      text = await _ocr.recognizeFromFile(
+        file.path,
+        viewportAspect: viewportAspect,
+        focusX: focus?.dx,
+        focusY: focus?.dy,
+      );
     } catch (e, st) {
       debugPrint('ScanController.captureAndRecognize (capture/OCR) error: $e\n$st');
       state = state.copyWith(
         isProcessing: false,
         errorMessage: 'Gagal memindai teks, coba lagi.',
+      );
+      return;
+    }
+
+    // Bila tidak ada teks terbaca, pengguna tetap berada di kamera untuk
+    // mencoba kembali, tanpa berpindah ke halaman hasil yang kosong.
+    if (text.trim().isEmpty) {
+      state = state.copyWith(
+        isProcessing: false,
+        errorMessage: 'Teks belum terbaca. Dekatkan kamera atau pakai zoom, lalu coba lagi.',
       );
       return;
     }
