@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'ocr_models.dart';
 
 /// Hasil satu percobaan OCR beserta dimensi gambar yang dipakai.
@@ -10,6 +12,11 @@ class PassLines {
 }
 
 /// Menggabungkan beberapa percobaan OCR pada gambar yang sama.
+///
+/// Untuk setiap kata berkeyakinan rendah pada percobaan utama, dicari kata
+/// pada posisi yang sama di percobaan lain. Kata diganti hanya bila pembacaan
+/// lain secara kolektif lebih meyakinkan, sehingga satu pembacaan yang buruk
+/// tidak dapat merusak hasil yang sudah baik.
 class OcrVoting {
   static List<OcrLine> merge(
     PassLines primary,
@@ -59,7 +66,7 @@ class OcrVoting {
   ) {
     final c = w.center;
     final cx = c.x / primary.width, cy = c.y / primary.height;
-    final rw = w.width / primary.width, rh = w.height / primary.height;
+    final rw = w.width / primary.width;
 
     final score = <String, double>{};
     score[w.text] = conf;
@@ -68,12 +75,14 @@ class OcrVoting {
       var bestDist = double.infinity;
       for (final o in words) {
         final oc = o.center;
-        final dx = (oc.x / pass.width - cx).abs();
-        final dy = (oc.y / pass.height - cy).abs();
-        if (dx > 0.6 * rw || dy > 0.6 * rh) continue;
+        // Jarak dihitung dalam piksel gambar utama agar tahan terhadap teks miring.
+        final dx = (oc.x / pass.width - cx) * primary.width;
+        final dy = (oc.y / pass.height - cy) * primary.height;
+        final tol = 0.5 * math.max(w.width, w.height);
+        if (dx * dx + dy * dy > tol * tol) continue;
         final ow = o.width / pass.width;
         if (ow > 1.8 * rw || ow < 0.45 * rw) continue;
-        final d = dx + dy;
+        final d = dx * dx + dy * dy;
         if (d < bestDist) {
           bestDist = d;
           best = o;
@@ -99,6 +108,16 @@ class OcrVoting {
   static int _alnum(String s) => RegExp(r'[\p{L}\p{N}]', unicode: true).allMatches(s).length;
 }
 
+/// Koreksi kata berbasis kamus untuk kata berkeyakinan rendah.
+///
+/// Pengenal teks sering salah membaca satu huruf pada tulisan tangan
+/// ("bahan" menjadi "behan"). Koreksi hanya dilakukan bila seluruh syarat
+/// berikut terpenuhi, agar nama, singkatan, dan istilah asing tidak berubah:
+///  - keyakinan kata di bawah ambang,
+///  - kata ditulis huruf kecil seluruhnya dan tidak ada di kamus
+///    (termasuk bentuk berimbuhan bahasa Indonesia),
+///  - tepat satu kandidat kamus berjarak satu suntingan yang jelas lebih
+///    unggul dari kandidat lain.
 class WordCorrector {
   WordCorrector(this._words);
 
@@ -121,7 +140,7 @@ class WordCorrector {
   /// Pasangan huruf yang sering tertukar pada tulisan tangan.
   static const _confusable = {
     'ae', 'ao', 'au', 'ec', 'oc', 'oe', 'uv', 'vy', 'nm', 'nh', 'nr', 'hb', 'hk',
-    'li', 'lt', 'ij', 'gq', 'gy', 'pq', 'ft', 'bd', 'cl', 'rn', 'sz', 'ay', 'uy',
+    'li', 'lt', 'ij', 'gq', 'gy', 'pq', 'ft', 'bd', 'cl', 'rn', 'sz', 'ay', 'uy', 'vw', 'uw',
   };
 
   static bool _isConfusable(String a, String b) => _confusable.contains(a + b) || _confusable.contains(b + a);
@@ -134,7 +153,10 @@ class WordCorrector {
     final out = <OcrWord>[];
     for (final w in line.words) {
       final conf = w.confidence;
-      if (conf == null || conf >= maxConfidence) {
+      // Huruf v dan w sering tertukar pada tulisan tangan, sehingga kata yang
+      // mengandungnya diperiksa pada ambang keyakinan yang lebih tinggi.
+      final limit = RegExp(r'[vw]').hasMatch(w.text) ? math.max(maxConfidence, 0.92) : maxConfidence;
+      if (conf == null || conf >= limit) {
         out.add(w);
         continue;
       }
@@ -156,7 +178,6 @@ class WordCorrector {
     if (core.length < 4 || core.length > 16) return w.text;
 
     var token = core;
-    var offset = 0; // selisih indeks simbol terhadap token (tidak berubah: panjang sama)
 
     // Angka yang menyusup di antara huruf ("b4han") dipetakan ke huruf mirip.
     if (RegExp(r'\d').hasMatch(token)) {
@@ -170,10 +191,17 @@ class WordCorrector {
     if (!RegExp(r'^[a-z]+$').hasMatch(token)) return w.text; // hanya huruf kecil
     if (_isKnown(token)) return w.text;
 
-    final sym = w.symbolConfidences;
-    final leadLen = lead.length;
+    final best = _bestCandidate(token, w.symbolConfidences, lead.length, minScore: 0.9);
+    if (best == null) return w.text;
+    return '$lead$best$tail';
+  }
+
+  /// Mencari kandidat kamus berjarak satu suntingan dari [token]. Mengembalikan
+  /// null bila tidak ada kandidat, skornya di bawah [minScore], atau ada
+  /// kandidat lain yang skornya terlalu dekat (ambigu).
+  String? _bestCandidate(String token, List<double?> sym, int leadLen, {required double minScore}) {
     double? symAt(int i) {
-      final k = i + offset + leadLen;
+      final k = i + leadLen;
       return (k >= 0 && k < sym.length) ? sym[k] : null;
     }
 
@@ -216,12 +244,150 @@ class WordCorrector {
       add(token.substring(0, i) + token[i + 1] + token[i] + token.substring(i + 2), 0.5);
     }
 
-    if (scores.isEmpty) return w.text;
+    if (scores.isEmpty) return null;
     final ranked = scores.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final best = ranked.first;
-    if (best.value < 0.9) return w.text;
-    if (ranked.length > 1 && best.value - ranked[1].value < 0.3) return w.text;
-    return '$lead${best.key}$tail';
+    if (best.value < minScore) return null;
+    if (ranked.length > 1 && best.value - ranked[1].value < 0.3) return null;
+    return best.key;
+  }
+
+  /// Kata fungsi yang berdiri sendiri; potongan seperti ini tidak boleh
+  /// dilebur ke kata sebelah ("di kelas" tidak menjadi "dikelas").
+  static const _functionWords = {
+    'di', 'ke', 'dari', 'yang', 'dan', 'itu', 'ini', 'untuk', 'dengan', 'pada', 'atau', 'ada',
+    'saya', 'aku', 'kamu', 'dia', 'kita', 'kami', 'akan', 'sudah', 'juga', 'tidak', 'bisa',
+    'the', 'to', 'of', 'in', 'is', 'a', 'an', 'and', 'for', 'on', 'at', 'by', 'it', 'or', 'as',
+    'be', 'are', 'was', 'we', 'he', 'she', 'you', 'i', 'my', 'me', 'no', 'so', 'if', 'do', 'up',
+  };
+
+  static final _lettersOnly = RegExp(r'^[A-Za-z]+$');
+  static final _splitTail = RegExp(r'^([A-Za-z]+)([^A-Za-z0-9]*)$');
+
+  OcrLine mergeFragments(OcrLine line) {
+    final ws = line.words;
+    if (ws.length < 2) return line;
+    final lineH = _medianOf(ws.map((e) => e.height).toList());
+    final out = <OcrWord>[];
+    var changed = false;
+    var i = 0;
+    while (i < ws.length) {
+      // Potongan awalan ganda, mis. "pr" di depan "Pr ak ikum".
+      if (i + 1 < ws.length) {
+        final a = ws[i].text, b = ws[i + 1].text;
+        if (_lettersOnly.hasMatch(a) &&
+            a.length <= 3 &&
+            a.length <= b.length &&
+            b.toLowerCase().startsWith(a.toLowerCase()) &&
+            !_isKnown(a.toLowerCase()) &&
+            _gap(ws[i], ws[i + 1]) <= 1.2 * lineH) {
+          changed = true;
+          i++;
+          continue;
+        }
+      }
+
+      OcrWord? merged;
+      var used = 0;
+      for (final k in const [4, 3, 2]) {
+        if (i + k > ws.length) continue;
+        final piece = ws.sublist(i, i + k);
+        final r = _tryJoin(piece, lineH);
+        if (r != null) {
+          merged = r;
+          used = k;
+          break;
+        }
+      }
+      if (merged != null) {
+        out.add(merged);
+        i += used;
+        changed = true;
+      } else {
+        out.add(ws[i]);
+        i++;
+      }
+    }
+    return changed ? line.copyWith(text: out.map((e) => e.text).join(' '), words: out) : line;
+  }
+
+  OcrWord? _tryJoin(List<OcrWord> piece, double lineH) {
+    // Semua potongan kecuali yang terakhir harus huruf murni; yang terakhir
+    // boleh diikuti tanda baca.
+    final tailMatch = _splitTail.firstMatch(piece.last.text);
+    if (tailMatch == null) return null;
+    for (var i = 0; i < piece.length - 1; i++) {
+      if (!_lettersOnly.hasMatch(piece[i].text)) return null;
+    }
+    for (var i = 0; i + 1 < piece.length; i++) {
+      if (_gap(piece[i], piece[i + 1]) > 1.2 * lineH) return null;
+    }
+    final parts = [
+      for (var i = 0; i < piece.length - 1; i++) piece[i].text,
+      tailMatch.group(1)!,
+    ];
+    final tail = tailMatch.group(2)!;
+    final joined = parts.join().toLowerCase();
+    if (joined.length < 4) return null;
+
+    if (parts.any((p) => _functionWords.contains(p.toLowerCase()))) return null;
+    final allKnown = parts.every((p) => p.length >= 2 && _isKnown(p.toLowerCase()));
+    String? result;
+    if (_isKnown(joined) && !allKnown) {
+      result = joined;
+    } else if (!_isKnown(joined) && piece.length >= 3 && joined.length >= 6 && !allKnown) {
+      // Gabungan belum kata utuh karena ada huruf yang hilang pada tulisan
+      // tangan: terima satu suntingan hanya bila semua potongan kurang yakin.
+      if (piece.every((w) => w.confidence != null && w.confidence! < 0.85)) {
+        result = _bestCandidate(joined, const [], 0, minScore: 0.5);
+      }
+    }
+    if (result == null) return null;
+
+    final first = parts.first;
+    final cased = parts.every((p) => p == p.toUpperCase())
+        ? result.toUpperCase()
+        : (first[0] == first[0].toUpperCase() ? result[0].toUpperCase() + result.substring(1) : result);
+    final confs = piece.map((e) => e.confidence).whereType<double>().toList();
+    return OcrWord(
+      text: '$cased$tail',
+      corners: _unionBox(piece),
+      confidence: confs.isEmpty ? null : confs.reduce(math.min),
+    );
+  }
+
+  static double _gap(OcrWord a, OcrWord b) {
+    final ca = a.center, cb = b.center;
+    final dx = ca.x - cb.x, dy = ca.y - cb.y;
+    return math.sqrt(dx * dx + dy * dy) - (a.width + b.width) / 2;
+  }
+
+  static double _medianOf(List<double> v) {
+    if (v.isEmpty) return 0;
+    final s = [...v]..sort();
+    return s[s.length ~/ 2];
+  }
+
+  /// Kotak pembatas gabungan, searah dengan kata pertama.
+  static List<math.Point<double>> _unionBox(List<OcrWord> ws) {
+    final a = ws.first.corners;
+    final dx = a[1].x - a[0].x, dy = a[1].y - a[0].y;
+    final n = math.sqrt(dx * dx + dy * dy);
+    if (n == 0) return a;
+    final ux = dx / n, uy = dy / n, vx = -uy, vy = ux;
+    var minS = double.infinity, maxS = -double.infinity;
+    var minT = double.infinity, maxT = -double.infinity;
+    for (final w in ws) {
+      for (final p in w.corners) {
+        final s = p.x * ux + p.y * uy, t = p.x * vx + p.y * vy;
+        minS = math.min(minS, s);
+        maxS = math.max(maxS, s);
+        minT = math.min(minT, t);
+        maxT = math.max(maxT, t);
+      }
+    }
+    math.Point<double> at(double s, double t) => math.Point(s * ux + t * vx, s * uy + t * vy);
+    return [at(minS, minT), at(maxS, minT), at(maxS, maxT), at(minS, maxT)];
   }
 
   static int? _lowestIndex(List<double?> sym, int leadLen, int len) {

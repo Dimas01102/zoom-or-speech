@@ -5,13 +5,17 @@ import 'dart:ui' as ui;
 
 import 'package:path_provider/path_provider.dart';
 
+import 'image_transform.dart';
 import 'jpeg_meta.dart';
 
 class EnhancedImage {
-  const EnhancedImage(this.path, this.width, this.height);
+  const EnhancedImage(this.path, this.width, this.height, {this.transform});
   final String path;
   final int width;
   final int height;
+
+  /// Pemetaan koordinat gambar ini ke koordinat sesi (null = identik).
+  final ImageTransform? transform;
 }
 
 /// Citra keabuan mentah, satu byte per piksel.
@@ -22,6 +26,13 @@ class GrayImage {
   final int height;
 }
 
+/// Sesi pemrosesan gambar untuk OCR.
+///
+/// Foto di-decode satu kali (sisi terpanjang maksimal 2048 px, dengan orientasi
+/// EXIF sudah diterapkan), lalu dipakai untuk membuat beberapa varian. Seluruh
+/// proses memakai API native Flutter (decode dengan skala target dan
+/// ColorFilter pada raster thread) tanpa iterasi piksel di Dart, sehingga
+/// ringan dan stabil pada perangkat dengan spesifikasi rendah.
 class EnhancerSession {
   EnhancerSession._(this._image, this._lo, this._hi, this._dir);
 
@@ -87,17 +98,59 @@ class EnhancerSession {
 
   /// Varian untuk OCR: grayscale dan auto-levels. [contrast] > 1 mempertegas
   /// goresan tipis (tulisan tangan), [invert] membalik teks terang pada latar
-  /// gelap, [quarterTurns] memutar searah jarum jam kelipatan 90 derajat.
+  /// gelap. [rotationDeg] memutar searah jarum jam (untuk meluruskan teks),
+  /// [scale] memperbesar, dan [region] membatasi pada bagian gambar tertentu
+  /// (koordinat sesi), misalnya hanya area teks kecil yang diperbesar.
   Future<EnhancedImage?> renderVariant({
     bool invert = false,
     double contrast = 1.0,
-    int quarterTurns = 0,
+    double rotationDeg = 0,
+    double scale = 1.0,
+    ui.Rect? region,
     String tag = 'v',
   }) async {
     ui.Image? out;
     try {
-      out = await _render(_image, quarterTurns % 4, _levelsMatrix(invert: invert, contrast: contrast));
-      return await _writePng(out, tag);
+      final crop = region ?? ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+      final size = ImageTransform.outputSize(crop.width, crop.height, rotationDeg, scale);
+      final cx = crop.left + crop.width / 2, cy = crop.top + crop.height / 2;
+
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, size.w.toDouble(), size.h.toDouble()),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.translate(size.w / 2, size.h / 2);
+      canvas.rotate(rotationDeg * math.pi / 180);
+      canvas.scale(size.scale);
+      canvas.translate(-cx, -cy);
+      final paint = ui.Paint()
+        ..colorFilter = ui.ColorFilter.matrix(_levelsMatrix(invert: invert, contrast: contrast))
+        ..filterQuality = size.scale > 1 ? ui.FilterQuality.high : ui.FilterQuality.medium;
+      canvas.drawImage(_image, ui.Offset.zero, paint);
+      final picture = recorder.endRecording();
+      out = await picture.toImage(size.w, size.h);
+      picture.dispose();
+
+      final png = await _writePng(out, tag);
+      if (png == null) return null;
+      final identity = rotationDeg == 0 && size.scale == 1.0 && region == null;
+      return EnhancedImage(
+        png.path,
+        png.width,
+        png.height,
+        transform: identity
+            ? null
+            : ImageTransform(
+                rotationDeg: rotationDeg,
+                scale: size.scale,
+                cropCx: cx,
+                cropCy: cy,
+                outW: size.w.toDouble(),
+                outH: size.h.toDouble(),
+              ),
+      );
     } catch (_) {
       return null;
     } finally {

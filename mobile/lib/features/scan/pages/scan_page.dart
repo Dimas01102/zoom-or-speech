@@ -338,7 +338,12 @@ class _ZoomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final presets = _presets.where((p) => p >= min - 0.001 && p <= max + 0.001).toList();
+    // Batas zoom yang dilaporkan perangkat bisa sedikit di bawah 10x (misalnya
+    // 9.9x). Pilihan 10x tetap ditampilkan selama zoom maksimum >= 5x; bila
+    // dipilih, zoom dibatasi pada kemampuan kamera.
+    final presets = _presets
+        .where((p) => p >= min - 0.001 && (p <= max + 0.001 || (p == 10.0 && max >= 5.0)))
+        .toList();
     if (presets.length < 2) return const SizedBox.shrink();
 
     var activeIndex = 0;

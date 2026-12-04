@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../../../data/services/language_detector.dart';
 import '../../../data/services/tts_service.dart';
 
 final ttsServiceProvider = Provider<TtsService>((ref) {
@@ -42,6 +43,10 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
   static const _startTimeout = Duration(milliseconds: 700);
 
   final TtsService _service;
+
+  /// Bahasa pilihan pengguna dan bahasa yang sedang aktif pada mesin TTS.
+  String? _baseLanguage;
+  String? _activeLanguage;
   String _lastText = '';
   bool _started = false;
 
@@ -56,7 +61,17 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
     _lastText = text;
     _started = false;
     state = state.copyWith(isSpeaking: true);
-    await _service.speak(text);
+    await _applyLanguageFor(text);
+    await _service.speak(text.replaceAll(RegExp(r'[ \t]+'), ' '));
+  }
+
+  /// Suara mengikuti bahasa teks bila terdeteksi dengan yakin (Indonesia atau
+  /// Inggris) bila tidak, dipakai bahasa pilihan pengguna.
+  Future<void> _applyLanguageFor(String text) async {
+    final target = LanguageDetector.detect(text) ?? _baseLanguage;
+    if (target == null || target == _activeLanguage) return;
+    await _service.setLanguage(target);
+    _activeLanguage = target;
   }
 
   Future<void> stop() async {
@@ -107,6 +122,8 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
   /// [bahasa] = 'id' atau 'en' dari user_setting 
   Future<void> setLanguageFromBahasa(String bahasa) {
     final code = bahasa == 'en' ? 'en-US' : 'id-ID';
+    _baseLanguage = code;
+    _activeLanguage = code;
     return _service.setLanguage(code);
   }
 }

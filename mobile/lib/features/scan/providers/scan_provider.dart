@@ -146,6 +146,11 @@ class ScanController extends StateNotifier<ScanState> {
     late final String text;
     try {
       file = await _camera.takePicture();
+      // Foto sudah diambil, flash tidak diperlukan lagi.
+      if (_camera.isTorchOn) {
+        await _camera.turnTorchOff();
+        state = state.copyWith(isTorchOn: false);
+      }
       final focus = _camera.recentFocusPoint;
       text = await _ocr.recognizeFromFile(
         file.path,

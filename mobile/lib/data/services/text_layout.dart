@@ -71,6 +71,23 @@ double _median(List<double> v) {
   return s.length.isOdd ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+/// Menyusun baris OCR mentah menjadi teks dengan urutan yang sesuai tampilan
+/// pada foto.
+///
+/// Tahapan pemrosesan:
+///  1. Membersihkan baris: menormalkan spasi, membuang ikon dan derau
+///     (lingkaran, kurung, simbol), mengambil angka yang berada di dalam
+///     lingkaran, serta merapatkan huruf yang ditulis berjarak ("P U S H").
+///  2. Memfilter baris di luar area pratinjau yang terlihat pengguna.
+///  3. Mengoreksi kemiringan berdasarkan sudut baca dominan.
+///  4. Mengelompokkan baris yang berdekatan, lalu memilih kelompok utama
+///     berdasarkan ukuran teks dan kedekatan dengan titik fokus.
+///  5. Menggabungkan baris yang sejajar, misalnya "nama:" dan "dimas" menjadi
+///     "nama: dimas", lalu mengurutkannya dari atas ke bawah.
+///  6. Menggabungkan huruf yang tersusun vertikal menjadi satu kata.
+///
+/// Isi teks tidak dimodifikasi, kecuali pada pembersihan ikon dan huruf
+/// berjarak pada tahap pertama.
 class TextLayoutAnalyzer {
   static LayoutResult analyze(
     List<OcrLine> raw, {
@@ -79,8 +96,26 @@ class TextLayoutAnalyzer {
     double? viewportAspect,
     double? focusX, // rentang 0..1, relatif terhadap area pratinjau
     double? focusY,
+    bool relaxed = false,
   }) {
-    return _run(raw, imageW, imageH, viewportAspect, focusX, focusY);
+    return _run(raw, imageW, imageH, viewportAspect, focusX, focusY, relaxed);
+  }
+
+  /// Sudut baca dominan dalam derajat (-180..180]. Nol berarti teks tegak,
+  /// positif berarti arah baca miring ke bawah (searah jarum jam).
+  static double dominantAngle(List<OcrLine> lines) {
+    double sx = 0, sy = 0;
+    for (final l in lines) {
+      if (l.corners.length != 4 || l.isVerticalStack) continue;
+      final dx = l.corners[1].x - l.corners[0].x;
+      final dy = l.corners[1].y - l.corners[0].y;
+      final n = math.sqrt(dx * dx + dy * dy);
+      if (n == 0) continue;
+      sx += dx / n * l.text.length;
+      sy += dy / n * l.text.length;
+    }
+    if (sx == 0 && sy == 0) return 0;
+    return math.atan2(sy, sx) * 180 / math.pi;
   }
 
 
@@ -98,9 +133,12 @@ class TextLayoutAnalyzer {
 
   /// Membersihkan baris mentah: menormalkan spasi, membuang ikon dan derau,
   /// serta merapikan huruf yang ditulis berjarak.
-  static List<OcrLine> _clean(List<OcrLine> raw) {
+  static List<OcrLine> _clean(List<OcrLine> raw, {bool relaxed = false}) {
     final valid = raw.where((l) => l.corners.length == 4 && l.text.trim().isNotEmpty).toList();
     if (valid.isEmpty) return const [];
+    if (relaxed) {
+      return [for (final l in valid) l.copyWith(text: l.text.replaceAll(RegExp(r'\s+'), ' ').trim())];
+    }
     final medH = _median(valid.map((l) => l.size).toList());
 
     final out = <OcrLine>[];
@@ -183,7 +221,13 @@ class TextLayoutAnalyzer {
 
     // Keyakinan rendah pada teks yang sangat pendek umumnya derau atau ikon.
     final conf = l.confidence;
-    if (text.length <= 2 && conf != null && conf < 0.5 && !RegExp(r'^\d+$').hasMatch(text)) return null;
+    if (text.length <= 2 &&
+        conf != null &&
+        conf < 0.35 &&
+        !RegExp(r'^\d+$').hasMatch(text) &&
+        !_inLetterGroup(corners, all, selfIndex)) {
+      return null;
+    }
 
     // Huruf yang ditulis berjarak ("P U S H") dirapatkan menjadi kata.
     text = _collapseSpaced(text, words);
@@ -194,6 +238,24 @@ class TextLayoutAnalyzer {
   static double _lineDist(math.Point<double> a, math.Point<double> b) {
     final dx = a.x - b.x, dy = a.y - b.y;
     return math.sqrt(dx * dx + dy * dy);
+  }
+
+  /// Bernilai true bila huruf ini bagian dari kelompok huruf tunggal, baik
+  /// bertumpuk vertikal maupun berjajar pada satu baris ("P U S H").
+  static bool _inLetterGroup(List<math.Point<double>> c, List<OcrLine> all, int selfIndex) {
+    if (_inVerticalStack(c, all, selfIndex)) return true;
+    final ctr = centerOf(c);
+    final h = _lineDist(c[0], c[3]);
+    for (var i = 0; i < all.length; i++) {
+      if (i == selfIndex) continue;
+      final o = all[i];
+      if (o.text.trim().length != 1 || !_letterOnly.hasMatch(o.text.trim())) continue;
+      final ratio = o.height / h;
+      if (ratio < 0.6 || ratio > 1.65) continue;
+      final oc = o.center;
+      if ((oc.y - ctr.y).abs() <= 0.6 * h && (oc.x - ctr.x).abs() <= 3.0 * h) return true;
+    }
+    return false;
   }
 
   /// Bernilai true bila ada huruf tunggal lain berukuran serupa yang sejajar
@@ -281,8 +343,9 @@ class TextLayoutAnalyzer {
     double? viewportAspect,
     double? focusX,
     double? focusY,
+    bool relaxed,
   ) {
-    var lines = _clean(rawIn);
+    var lines = _clean(rawIn, relaxed: relaxed);
     if (lines.isEmpty) return LayoutResult.empty;
 
     // Dimensi gambar. Jika tidak tersedia, digunakan batas terluar teks.
@@ -304,7 +367,7 @@ class TextLayoutAnalyzer {
 
     // Area yang terlihat pengguna (pratinjau dipotong dengan BoxFit.cover).
     var vx0 = ox, vy0 = oy, vx1 = ox + W, vy1 = oy + H;
-    if (known && viewportAspect != null && viewportAspect > 0) {
+    if (!relaxed && known && viewportAspect != null && viewportAspect > 0) {
       final imgAspect = W / H;
       if (imgAspect > viewportAspect) {
         final visW = H * viewportAspect;
@@ -422,7 +485,7 @@ class TextLayoutAnalyzer {
       final stray = (ratio < 0.6 && c.prox < 0.6) ||
           (c.clippedFraction >= 0.5 && ratio < 0.9) ||
           (c.prox < 0.05 && ratio < 1.0);
-      if (!stray) keptItems.addAll(c.items);
+      if (relaxed || !stray) keptItems.addAll(c.items);
     }
     // Baris berukuran kecil dengan tingkat keyakinan rendah dianggap derau latar.
     var finalItems = keptItems;

@@ -8,24 +8,21 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 
 import 'glyph_stack.dart';
 import 'image_enhancer.dart';
+import 'image_transform.dart';
 import 'jpeg_meta.dart';
 import 'ocr_refiner.dart';
 import 'text_layout.dart';
 
-/// Hasil satu percobaan OCR.
+/// Hasil satu percobaan OCR, dengan koordinat sudah dipetakan ke bidang yang
+/// sama sehingga dapat dibandingkan antar-percobaan.
 class _Pass {
-  _Pass(this.tag, this.data, this.layout, {required this.rotated, required this.votable});
+  _Pass(this.tag, this.data, this.layout, {required this.votable});
 
   final String tag;
   final PassLines data;
   final LayoutResult layout;
 
-  /// True bila gambar diputar, sehingga koordinatnya tidak sebanding dengan
-  /// percobaan lain.
-  final bool rotated;
-
-  /// True bila dimensi gambar diketahui dan percobaan ini dapat ikut
-  /// pemungutan suara kata.
+  /// True bila dimensi gambar diketahui sehingga ikut pemungutan suara kata.
   final bool votable;
 }
 
@@ -34,6 +31,26 @@ class _Assembled {
   final _Pass primary;
   final List<OcrLine> lines;
   final LayoutResult layout;
+}
+
+class _Variant {
+  const _Variant(
+    this.tag, {
+    this.invert = false,
+    this.contrast = 1.0,
+    this.rotation = 0,
+    this.onlyIfPoor = false,
+    this.enlarge = false,
+    this.onlyIfEmpty = false,
+  });
+
+  final String tag;
+  final bool invert;
+  final double contrast;
+  final double rotation;
+  final bool onlyIfPoor;
+  final bool enlarge;
+  final bool onlyIfEmpty;
 }
 
 List<GlyphStack> _detectStacks(GrayImage g) => GlyphStackDetector.detect(g.pixels, g.width, g.height);
@@ -47,7 +64,6 @@ class OcrService {
   late final Future<WordCorrector?> _corrector;
 
   static const _budget = Duration(milliseconds: 3500);
-  static const _glyphBudget = Duration(milliseconds: 4500);
 
   Future<WordCorrector?> _loadCorrector() async {
     try {
@@ -74,28 +90,31 @@ class OcrService {
     final corrector = await _corrector;
     final passes = <_Pass>[];
     final temps = <String>[];
+    // Susunan huruf vertikal hasil pembacaan khusus, dalam koordinat sesi.
+    var extras = const <OcrLine>[];
     EnhancerSession? session;
 
-    Future<void> runPass(String tag, String path, double? w, double? h, {bool rotated = false}) async {
+    Future<void> runPass(
+      String tag,
+      String path,
+      double? w,
+      double? h, {
+      ImageTransform? transform,
+    }) async {
       try {
         final result = await _recognizer.processImage(InputImage.fromFilePath(path));
-        final lines = _toLines(result);
+        var lines = _toLines(result);
+        if (transform != null) lines = [for (final l in lines) _mapLine(l, transform)];
         final known = w != null && h != null;
         final layout = TextLayoutAnalyzer.analyze(
           lines,
           imageW: w,
           imageH: h,
-          viewportAspect: rotated ? null : viewportAspect,
-          focusX: rotated ? null : focusX,
-          focusY: rotated ? null : focusY,
+          viewportAspect: viewportAspect,
+          focusX: focusX,
+          focusY: focusY,
         );
-        passes.add(_Pass(
-          tag,
-          PassLines(w ?? 0, h ?? 0, lines),
-          layout,
-          rotated: rotated,
-          votable: known && !rotated,
-        ));
+        passes.add(_Pass(tag, PassLines(w ?? 0, h ?? 0, lines), layout, votable: known));
         debugPrint('OCR[$tag] ${sw.elapsedMilliseconds}ms chars=${layout.chars} '
             'conf=${layout.avgConfidence.toStringAsFixed(2)} score=${layout.score.toStringAsFixed(1)}');
       } catch (e) {
@@ -104,11 +123,19 @@ class OcrService {
     }
 
     _Assembled? assemble() {
-      if (passes.isEmpty) return null;
-      var primary = passes.first;
+      if (passes.isEmpty && extras.isEmpty) return null;
+      var primary = passes.isEmpty ? null : passes.first;
       for (final p in passes) {
-        if (p.layout.score > primary.layout.score * 1.15) primary = p;
+        if (p.layout.score > primary!.layout.score * 1.15) primary = p;
       }
+      // Tanpa hasil OCR biasa, gunakan bidang koordinat sesi untuk susunan huruf.
+      primary ??= _Pass(
+        'tumpukan',
+        PassLines(session?.width.toDouble() ?? 0, session?.height.toDouble() ?? 0, const []),
+        LayoutResult.empty,
+        votable: false,
+      );
+
       var lines = primary.data.lines;
       if (primary.votable) {
         final others = [
@@ -117,16 +144,29 @@ class OcrService {
         ];
         lines = OcrVoting.merge(primary.data, others);
       }
-      if (corrector != null) lines = [for (final l in lines) corrector.correctLine(l)];
-      final known = primary.data.width > 0 && primary.data.height > 0;
-      final layout = TextLayoutAnalyzer.analyze(
+      if (corrector != null) {
+        lines = [for (final l in lines) corrector.correctLine(corrector.mergeFragments(l))];
+      }
+      final pw = primary.data.width, ph = primary.data.height;
+      final known = pw > 0 && ph > 0;
+      if (extras.isNotEmpty && session != null) {
+        final sx = known ? pw / session.width : 1.0;
+        final sy = known ? ph / session.height : 1.0;
+        lines = [...lines, for (final e in extras) _scaleLine(e, sx, sy)];
+      }
+      var layout = TextLayoutAnalyzer.analyze(
         lines,
-        imageW: known ? primary.data.width : null,
-        imageH: known ? primary.data.height : null,
-        viewportAspect: primary.rotated ? null : viewportAspect,
-        focusX: primary.rotated ? null : focusX,
-        focusY: primary.rotated ? null : focusY,
+        imageW: known ? pw : null,
+        imageH: known ? ph : null,
+        viewportAspect: viewportAspect,
+        focusX: focusX,
+        focusY: focusY,
       );
+      // Jaring pengaman: bila penyaringan membuang semuanya padahal OCR melihat
+      // teks, tampilkan hasil tanpa penyaringan daripada kosong.
+      if (layout.isEmpty && lines.isNotEmpty) {
+        layout = TextLayoutAnalyzer.analyze(lines, imageW: known ? pw : null, imageH: known ? ph : null, relaxed: true);
+      }
       return _Assembled(primary, lines, layout);
     }
 
@@ -137,58 +177,81 @@ class OcrService {
       await runPass('asli', imagePath, meta?.width.toDouble(), meta?.height.toDouble());
       var cur = assemble();
 
-      bool satisfied() => cur != null && cur.layout.isGood && !_hasLowConfidence(cur.lines);
+      bool satisfied() =>
+          cur != null && cur.layout.isGood && cur.primary.layout.chars >= 3 && !_hasLowConfidence(cur.lines);
 
-      // Tahap 2-4: varian yang dioptimalkan, hanya dijalankan bila diperlukan.
-      if (!satisfied()) {
+      // Tahap 2: teks pendek (papan, label) -> baca huruf yang tersusun vertikal.
+      final shortText = cur == null || cur.layout.chars < 25;
+      if (shortText) {
         session = await EnhancerSession.open(imagePath, meta: meta);
         if (session != null) {
-          final variants = <({String tag, bool invert, double contrast, int turns})>[
-            (tag: 'jernih', invert: false, contrast: 1.0, turns: 0),
-            (tag: 'tegas', invert: false, contrast: 2.4, turns: 0),
-            (tag: 'invert', invert: true, contrast: 1.0, turns: 0),
-            (tag: 'putar90', invert: false, contrast: 1.0, turns: 1),
-          ];
-          for (final v in variants) {
-            if (outOfTime()) break;
-            final poor = cur == null || !cur.layout.isGood;
-            if ((v.invert || v.turns != 0) && !poor) continue;
-            final img = await session.renderVariant(
-              invert: v.invert,
-              contrast: v.contrast,
-              quarterTurns: v.turns,
-              tag: v.tag,
-            );
-            if (img == null) continue;
-            temps.add(img.path);
-            await runPass(v.tag, img.path, img.width.toDouble(), img.height.toDouble(), rotated: v.turns != 0);
+          final first = passes.isEmpty ? null : passes.first;
+          final refW = (first != null && first.data.width > 0) ? first.data.width : session.width.toDouble();
+          final refH = (first != null && first.data.height > 0) ? first.data.height : session.height.toDouble();
+          final found = await _readGlyphStacks(session, refW, refH, first?.data.lines ?? const [], temps);
+          if (found.isNotEmpty) {
+            final sx = session.width / refW, sy = session.height / refH;
+            extras = [for (final e in found) _scaleLine(e, sx, sy)];
+            debugPrint('OCR[tumpukan] ${extras.length} susunan huruf, ${sw.elapsedMilliseconds}ms');
             cur = assemble();
-            if (satisfied()) break;
           }
         }
       }
 
-      // Teks pendek (papan, label): baca ulang huruf yang tersusun vertikal.
-      final shortText = cur == null || cur.layout.chars < 25;
-      if (shortText && sw.elapsed < _glyphBudget && !(cur?.primary.rotated ?? false)) {
+      // Tahap 3-5: varian gambar, hanya dijalankan bila diperlukan.
+      if (!satisfied() && !outOfTime()) {
         session ??= await EnhancerSession.open(imagePath, meta: meta);
-        if (session != null) {
-          final refW = (cur != null && cur.primary.data.width > 0) ? cur.primary.data.width : session.width.toDouble();
-          final refH = (cur != null && cur.primary.data.height > 0) ? cur.primary.data.height : session.height.toDouble();
-          final existing = cur?.lines ?? const <OcrLine>[];
-          final extra = await _readGlyphStacks(session, refW, refH, existing, temps);
-          if (extra.isNotEmpty) {
-            final lines = [...existing, ...extra];
-            final layout = TextLayoutAnalyzer.analyze(
-              lines,
-              imageW: refW,
-              imageH: refH,
-              viewportAspect: viewportAspect,
-              focusX: focusX,
-              focusY: focusY,
+        final s = session;
+        if (s != null) {
+          // Teks miring atau terputar: luruskan lebih dulu.
+          var rot = 0.0;
+          if (passes.isNotEmpty && passes.first.layout.chars >= 3) {
+            final angle = TextLayoutAnalyzer.dominantAngle(passes.first.data.lines);
+            if (angle.abs() >= 6) rot = -angle;
+          }
+          final plan = <_Variant>[
+            if (rot != 0) _Variant('lurus', rotation: rot) else const _Variant('jernih'),
+            _Variant('tegas', contrast: 2.4, rotation: rot),
+            if (rot == 0) const _Variant('perbesar', contrast: 1.4, enlarge: true),
+            _Variant('invert', invert: true, rotation: rot, onlyIfPoor: true),
+            if (rot == 0) const _Variant('putar90', rotation: 90, onlyIfEmpty: true),
+            if (rot == 0) const _Variant('putar270', rotation: -90, onlyIfEmpty: true),
+          ];
+
+          for (final v in plan) {
+            if (outOfTime() || satisfied()) break;
+            final poor = cur == null || !cur.layout.isGood;
+            final empty = cur == null || cur.primary.layout.chars < 3;
+            if (v.onlyIfPoor && !poor) continue;
+            if (v.onlyIfEmpty && !empty) continue;
+
+            ui.Rect? region;
+            var scale = 1.0;
+            if (v.enlarge) {
+              final target = _enlargeTarget(cur, s);
+              if (target == null) continue;
+              region = target.$1;
+              scale = target.$2;
+            }
+
+            final img = await s.renderVariant(
+              invert: v.invert,
+              contrast: v.contrast,
+              rotationDeg: v.rotation,
+              scale: scale,
+              region: region,
+              tag: v.tag,
             );
-            debugPrint('OCR[tumpukan] +${extra.length} susunan huruf, ${sw.elapsedMilliseconds}ms');
-            return layout.text;
+            if (img == null) continue;
+            temps.add(img.path);
+            await runPass(
+              v.tag,
+              img.path,
+              s.width.toDouble(),
+              s.height.toDouble(),
+              transform: img.transform ?? ImageTransform(rotationDeg: 0, scale: 1, cropCx: s.width / 2, cropCy: s.height / 2, outW: s.width.toDouble(), outH: s.height.toDouble()),
+            );
+            cur = assemble();
           }
         }
       }
@@ -206,6 +269,75 @@ class OcrService {
   }
 
   // ---------------------------------------------------------------------
+
+  /// Area teks dan skala pembesaran bila teks terlalu kecil (misalnya hasil
+  /// zoom dari jarak jauh). Null bila teks sudah cukup besar.
+  static (ui.Rect, double)? _enlargeTarget(_Assembled? cur, EnhancerSession s) {
+    if (cur == null || cur.lines.isEmpty) return null;
+    final pw = cur.primary.data.width, ph = cur.primary.data.height;
+    if (pw <= 0 || ph <= 0) return null;
+    final heights = [for (final l in cur.lines) l.height]..sort();
+    final medH = heights[heights.length ~/ 2] * (s.width / pw);
+    if (medH >= 28) return null;
+
+    var x0 = double.infinity, y0 = double.infinity;
+    var x1 = -double.infinity, y1 = -double.infinity;
+    for (final l in cur.lines) {
+      for (final p in l.corners) {
+        x0 = math.min(x0, p.x * s.width / pw);
+        x1 = math.max(x1, p.x * s.width / pw);
+        y0 = math.min(y0, p.y * s.height / ph);
+        y1 = math.max(y1, p.y * s.height / ph);
+      }
+    }
+    final mx = (x1 - x0) * 0.08 + 8, my = (y1 - y0) * 0.08 + 8;
+    final rect = ui.Rect.fromLTRB(
+      math.max(0, x0 - mx),
+      math.max(0, y0 - my),
+      math.min(s.width.toDouble(), x1 + mx),
+      math.min(s.height.toDouble(), y1 + my),
+    );
+    final scale = (40 / math.max(medH, 6)).clamp(1.5, 4.0);
+    return (rect, scale);
+  }
+
+  static OcrLine _mapLine(OcrLine l, ImageTransform t) {
+    math.Point<double> m(math.Point<double> p) => t.toSource(p);
+    return OcrLine(
+      text: l.text,
+      corners: [for (final p in l.corners) m(p)],
+      confidence: l.confidence,
+      words: [
+        for (final w in l.words)
+          OcrWord(
+            text: w.text,
+            corners: [for (final p in w.corners) m(p)],
+            confidence: w.confidence,
+            symbolConfidences: w.symbolConfidences,
+          ),
+      ],
+    );
+  }
+
+  static OcrLine _scaleLine(OcrLine l, double sx, double sy) {
+    if (sx == 1 && sy == 1) return l;
+    math.Point<double> m(math.Point<double> p) => math.Point(p.x * sx, p.y * sy);
+    return OcrLine(
+      text: l.text,
+      corners: [for (final p in l.corners) m(p)],
+      confidence: l.confidence,
+      isVerticalStack: l.isVerticalStack,
+      words: [
+        for (final w in l.words)
+          OcrWord(
+            text: w.text,
+            corners: [for (final p in w.corners) m(p)],
+            confidence: w.confidence,
+            symbolConfidences: w.symbolConfidences,
+          ),
+      ],
+    );
+  }
 
   List<OcrLine> _toLines(RecognizedText result) {
     final lines = <OcrLine>[];
@@ -256,8 +388,9 @@ class OcrService {
     return false;
   }
 
-  // Huruf tersusun vertikal 
+  // ---- Huruf tersusun vertikal -----------------------------------------
 
+  /// Mengembalikan susunan huruf dalam koordinat sesi ([session]).
   Future<List<OcrLine>> _readGlyphStacks(
     EnhancerSession session,
     double refW,
@@ -265,7 +398,7 @@ class OcrService {
     List<OcrLine> existing,
     List<String> temps,
   ) async {
-    final gray = await session.renderGray(512);
+    final gray = await session.renderGray(448);
     if (gray == null) return const [];
     final stacks = await compute(_detectStacks, gray);
     if (stacks.isEmpty) return const [];
@@ -273,6 +406,7 @@ class OcrService {
     final toRefX = refW / gray.width;
     final toRefY = refH / gray.height;
     final toSession = session.width / gray.width;
+    final toSessionY = session.height / gray.height;
     final out = <OcrLine>[];
 
     for (final st in stacks) {
@@ -280,19 +414,13 @@ class OcrService {
       var covered = 0;
       for (final g in st.glyphs) {
         final gx = g.cx * toRefX, gy = g.cy * toRefY;
-        final hit = existing.any((l) => _contains(l, gx, gy));
-        if (hit) covered++;
+        if (existing.any((l) => _contains(l, gx, gy))) covered++;
       }
       if (covered * 2 >= st.glyphs.length) continue;
 
       final rects = [
         for (final g in st.glyphs)
-          ui.Rect.fromLTRB(
-            g.x0 * toSession,
-            g.y0 * toSession,
-            g.x1 * toSession,
-            g.y1 * toSession,
-          ),
+          ui.Rect.fromLTRB(g.x0 * toSession, g.y0 * toSessionY, g.x1 * toSession, g.y1 * toSessionY),
       ];
       final read = await _readStrip(session, rects, st.lightOnDark, temps);
       if (read == null || read.isEmpty) continue;
@@ -300,10 +428,10 @@ class OcrService {
       out.add(OcrLine(
         text: read,
         corners: [
-          math.Point(st.x0 * toRefX, st.y0 * toRefY),
-          math.Point(st.x1 * toRefX, st.y0 * toRefY),
-          math.Point(st.x1 * toRefX, st.y1 * toRefY),
-          math.Point(st.x0 * toRefX, st.y1 * toRefY),
+          math.Point(st.x0 * toSession, st.y0 * toSessionY),
+          math.Point(st.x1 * toSession, st.y0 * toSessionY),
+          math.Point(st.x1 * toSession, st.y1 * toSessionY),
+          math.Point(st.x0 * toSession, st.y1 * toSessionY),
         ],
         confidence: 0.85,
         isVerticalStack: true,

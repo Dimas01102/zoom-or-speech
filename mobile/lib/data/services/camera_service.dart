@@ -54,8 +54,6 @@ class CameraService {
     try {
       await _controller!.setFocusMode(FocusMode.auto);
       await _controller!.setExposureMode(ExposureMode.auto);
-      // Mode flash bawaan plugin adalah auto, yang dapat menimbulkan pantulan
-      // pada permukaan mengkilap. Penerangan hanya diaktifkan melalui torch.
       await _controller!.setFlashMode(FlashMode.off);
     } catch (_) {}
 
@@ -112,6 +110,15 @@ class CameraService {
     await _controller!.setFlashMode(
       _isTorchOn ? FlashMode.torch : FlashMode.off,
     );
+  }
+
+  /// Mematikan torch bila sedang menyala, misalnya setelah foto diambil.
+  Future<void> turnTorchOff() async {
+    if (!_isTorchOn) return;
+    _isTorchOn = false;
+    try {
+      await _controller?.setFlashMode(FlashMode.off);
+    } catch (_) {}
   }
 
   /// [point] relatif 0.0-1.0 terhadap area preview (bukan pixel layar).
