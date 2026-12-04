@@ -46,7 +46,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: "12345678"
     ports:
-      - "5434:5432"   # opsional, port host 5434 (5432 dan 5433 dipakai PostgreSQL lokal)
+      - "127.0.0.1:5434:5432"   # opsional, port host 5434 (5432 dan 5433 dipakai PostgreSQL lokal)
     volumes:
       - pgdata:/var/lib/postgresql   # postgres 18: mount ke /var/lib/postgresql
     healthcheck:

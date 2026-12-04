@@ -1,12 +1,3 @@
--- docker_grants_mirror_lokal.sql
--- Menyamakan hak akses database DOCKER dengan database LOKAL (PostgreSQL 18, port 5433),
--- berdasarkan matriks has_table_privilege dari pgAdmin.
---
--- CATATAN:
--- * Hanya untuk lingkungan Docker di laptop ini. TIDAK menggantikan database/sql/grants.sql di repo.
--- * Tidak mengubah kode, model, atau koneksi aplikasi.
--- * Untuk kembali ke versi grants.sql tim: jalankan ulang database/sql/grants.sql.
-
 SET search_path TO public;
 
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM svc_lansia, svc_admin;
