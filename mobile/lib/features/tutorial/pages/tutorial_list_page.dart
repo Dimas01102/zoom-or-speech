@@ -50,28 +50,35 @@ class TutorialListPage extends ConsumerWidget {
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
-                    final konten = items[index];
-                    return Card(
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(16),
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.surfaceMuted,
-                          child: Icon(Icons.play_circle_outline, color: AppColors.primary),
+                    final original = items[index];
+                    return Consumer(builder: (context, ref, _) {
+                      // Judul dan deskripsi mengikuti bahasa yang dipilih di Pengaturan.
+                      final konten = ref.watch(localizedKontenProvider(original.id)).maybeWhen(
+                            data: (k) => k,
+                            orElse: () => original.forLang(t.lang),
+                          );
+                      return Card(
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.all(16),
+                          leading: const CircleAvatar(
+                            backgroundColor: AppColors.surfaceMuted,
+                            child: Icon(Icons.play_circle_outline, color: AppColors.primary),
+                          ),
+                          title: Text(
+                            konten.judul,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                          ),
+                          subtitle: Text(
+                            konten.deskripsi,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => TutorialDetailPage(konten: original)),
+                          ),
                         ),
-                        title: Text(
-                          konten.judul,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                        ),
-                        subtitle: Text(
-                          konten.deskripsi,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => TutorialDetailPage(konten: konten)),
-                        ),
-                      ),
-                    );
+                      );
+                    });
                   },
                 ),
               );

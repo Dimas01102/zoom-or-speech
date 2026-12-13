@@ -22,6 +22,8 @@ class Konten {
     required this.judul,
     required this.deskripsi,
     required this.video,
+    this.judulEn,
+    this.deskripsiEn,
     this.diperbaruiOleh,
     this.updatedAt,
   });
@@ -30,6 +32,10 @@ class Konten {
   final String judul;
   final String deskripsi;
   final String video;
+
+  /// Terjemahan Inggris dari server (opsional). Kosong = diterjemahkan di perangkat.
+  final String? judulEn;
+  final String? deskripsiEn;
   final String? diperbaruiOleh;
   final DateTime? updatedAt;
 
@@ -39,8 +45,35 @@ class Konten {
       judul: json['judul'] as String? ?? '',
       deskripsi: json['deskripsi'] as String? ?? '',
       video: json['video'] as String? ?? '',
+      judulEn: json['judul_en'] as String?,
+      deskripsiEn: json['deskripsi_en'] as String?,
       diperbaruiOleh: json['diperbarui_oleh'] as String?,
       updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? '')?.toLocal(),
+    );
+  }
+
+  /// Salinan konten dengan judul dan deskripsi sesuai bahasa aplikasi
+  /// ('id' atau 'en'). Bagian Inggris yang kosong memakai teks Indonesia.
+  Konten forLang(String lang) {
+    if (lang != 'en') return this;
+    final j = judulEn?.trim() ?? '';
+    final d = deskripsiEn?.trim() ?? '';
+    return withText(
+      judul: j.isNotEmpty ? j : judul,
+      deskripsi: d.isNotEmpty ? d : deskripsi,
+    );
+  }
+
+  Konten withText({required String judul, required String deskripsi}) {
+    return Konten(
+      id: id,
+      judul: judul,
+      deskripsi: deskripsi,
+      video: video,
+      judulEn: judulEn,
+      deskripsiEn: deskripsiEn,
+      diperbaruiOleh: diperbaruiOleh,
+      updatedAt: updatedAt,
     );
   }
 

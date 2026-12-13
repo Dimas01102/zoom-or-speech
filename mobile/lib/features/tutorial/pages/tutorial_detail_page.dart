@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/models/konten.dart';
 import '../../../shared/main_nav_bar.dart';
 import '../../scan/pages/camera_permission_page.dart';
+import '../providers/konten_provider.dart';
 
 /// Kontak bantuan, mis. 'mailto:admin@contoh.com' 
 /// Kosong = tautan "Hubungi Layanan Pengguna" disembunyikan.
@@ -59,8 +60,13 @@ class TutorialDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(appStringsProvider);
-    final body = konten.body;
-    final updatedAt = konten.updatedAt;
+    // Judul dan isi mengikuti bahasa yang dipilih di Pengaturan.
+    final k = ref.watch(localizedKontenProvider(konten.id)).maybeWhen(
+          data: (v) => v,
+          orElse: () => konten.forLang(t.lang),
+        );
+    final body = k.body;
+    final updatedAt = k.updatedAt;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
