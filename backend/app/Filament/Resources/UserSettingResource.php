@@ -5,7 +5,6 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\UserSettingResource\Pages;
 use App\Models\UserSetting;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables\Actions\BulkActionGroup;
@@ -56,6 +55,38 @@ class UserSettingResource extends Resource
         ];
     }
 
+    /**
+     * Pilihan kecepatan suara, sama dengan di aplikasi mobile.
+     * Nilai di database = kelipatan "x" / 2 (0.5 = kecepatan normal = 1x).
+     *
+     * @return array<string, string>
+     */
+    protected static function kecepatanOptions(): array
+    {
+        return [
+            '0.125' => '0.25x',
+            '0.25' => '0.5x',
+            '0.5' => '1x',
+            '0.625' => '1.25x',
+            '0.75' => '1.5x',
+            '1' => '2x',
+        ];
+    }
+
+    /** Cocokkan nilai tersimpan (mis. 0.55) ke pilihan terdekat. */
+    protected static function nearestKecepatanKey(mixed $value): string
+    {
+        $value = (float) $value;
+        $best = null;
+        foreach (array_keys(static::kecepatanOptions()) as $key) {
+            if ($best === null || abs((float) $key - $value) < abs((float) $best - $value)) {
+                $best = $key;
+            }
+        }
+
+        return (string) $best;
+    }
+
     public static function form(Form $form): Form
     {
         return $form->schema([
@@ -63,12 +94,16 @@ class UserSettingResource extends Resource
                 ->label(__('Bahasa'))
                 ->options(static::bahasaOptions())
                 ->required(),
-            TextInput::make('kecepatan_suara')
+            Select::make('kecepatan_suara')
                 ->label(__('Kecepatan Suara'))
-                ->numeric()
-                ->minValue(0.25)
-                ->maxValue(1.0)
-                ->step(0.05)
+                ->options(static::kecepatanOptions())
+                ->afterStateHydrated(function (Select $component, $state): void {
+                    if ($state !== null) {
+                        $component->state(static::nearestKecepatanKey($state));
+                    }
+                })
+                ->dehydrateStateUsing(fn ($state): float => (float) $state)
+                ->native(false)
                 ->required(),
         ]);
     }
@@ -85,7 +120,8 @@ class UserSettingResource extends Resource
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => static::bahasaOptions()[$state] ?? $state),
                 TextColumn::make('kecepatan_suara')
-                    ->label(__('Kecepatan Suara')),
+                    ->label(__('Kecepatan Suara'))
+                    ->formatStateUsing(fn ($state): string => static::kecepatanOptions()[static::nearestKecepatanKey($state)]),
             ])
             ->filters([
                 SelectFilter::make('bahasa')

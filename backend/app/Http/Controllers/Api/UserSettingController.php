@@ -27,7 +27,7 @@ class UserSettingController extends Controller
 
         $data = $request->validate([
             'bahasa' => 'sometimes|in:id,en',
-            'kecepatan_suara' => 'sometimes|numeric|min:0.25|max:1.0',
+            'kecepatan_suara' => 'sometimes|numeric|min:0.125|max:1.0',
         ]);
 
         $setting = UserSetting::firstOrCreate(

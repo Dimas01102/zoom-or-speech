@@ -77,6 +77,11 @@ class AppStrings {
   String get speechSpeed => _en ? 'Voice Speed' : 'Kecepatan Suara';
   String get speechSpeedDesc =>
       _en ? 'Controls the reading speed in Voice mode.' : 'Mengatur kecepatan pembacaan teks di mode Suara.';
+  String get speechPreviewText => _en
+      ? 'Hello, this is how fast I will read your text.'
+      : 'Halo, seperti inilah kecepatan saya membaca teks kamu.';
+  String get speechPreviewHint =>
+      _en ? 'Move the slider to hear a preview on this device.' : 'Geser slider untuk mendengar contoh suara di perangkat ini.';
   String get logout => _en ? 'Log Out' : 'Keluar';
   String get logoutConfirmBody => _en ? 'Are you sure you want to log out?' : 'Yakin mau keluar dari akun ini?';
 
