@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path_provider/path_provider.dart';
 
+import 'image_cleaner.dart';
 import 'image_transform.dart';
 import 'jpeg_meta.dart';
 
@@ -14,8 +17,54 @@ class EnhancedImage {
   final int width;
   final int height;
 
-  /// Pemetaan koordinat gambar ini ke koordinat sesi (null = identik).
+  /// Pemetaan koordinat gambar ini ke koordinat sesi null
   final ImageTransform? transform;
+}
+
+class CleanedImage {
+  const CleanedImage(this.image, this.quality);
+  final EnhancedImage image;
+  final ImageQuality quality;
+}
+
+class _CleanJob {
+  const _CleanJob(this.rgba, this.width, this.height, this.flatten);
+  final Uint8List rgba;
+  final int width;
+  final int height;
+  final bool flatten;
+}
+
+class _CleanOut {
+  const _CleanOut(this.rgba, this.quality);
+  final Uint8List rgba;
+  final ImageQuality quality;
+}
+
+/// Dijalankan di isolate.
+_CleanOut _cleanTask(_CleanJob job) {
+  final n = job.width * job.height;
+  final gray = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    gray[i] = job.rgba[i * 4];
+  }
+  final q = ImageCleaner.measure(gray, job.width, job.height);
+  final cleaned = ImageCleaner.clean(
+    gray,
+    job.width,
+    job.height,
+    flatten: job.flatten || q.shadowed,
+    sharpen: ImageCleaner.sharpenFor(q),
+  );
+  final out = Uint8List(n * 4);
+  for (var i = 0; i < n; i++) {
+    final v = cleaned[i];
+    out[i * 4] = v;
+    out[i * 4 + 1] = v;
+    out[i * 4 + 2] = v;
+    out[i * 4 + 3] = 255;
+  }
+  return _CleanOut(out, q);
 }
 
 /// Citra keabuan mentah, satu byte per piksel.
@@ -27,12 +76,6 @@ class GrayImage {
 }
 
 /// Sesi pemrosesan gambar untuk OCR.
-///
-/// Foto di-decode satu kali (sisi terpanjang maksimal 2048 px, dengan orientasi
-/// EXIF sudah diterapkan), lalu dipakai untuk membuat beberapa varian. Seluruh
-/// proses memakai API native Flutter (decode dengan skala target dan
-/// ColorFilter pada raster thread) tanpa iterasi piksel di Dart, sehingga
-/// ringan dan stabil pada perangkat dengan spesifikasi rendah.
 class EnhancerSession {
   EnhancerSession._(this._image, this._lo, this._hi, this._dir);
 
@@ -158,6 +201,76 @@ class EnhancerSession {
     }
   }
 
+  /// Varian yang dijernihkan (lihat [ImageCleaner]). Berikan [region] berisi
+  /// teks agar diagnosis kualitasnya bermakna.
+  Future<CleanedImage?> renderCleaned({
+    ui.Rect? region,
+    double rotationDeg = 0,
+    double scale = 1.0,
+    int maxSide = 1600,
+    String tag = 'bersih',
+  }) async {
+    ui.Image? raw;
+    ui.Image? cleaned;
+    try {
+      final crop = region ?? ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+      final size = ImageTransform.outputSize(crop.width, crop.height, rotationDeg, scale, maxSide: maxSide.toDouble());
+      final cx = crop.left + crop.width / 2, cy = crop.top + crop.height / 2;
+
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, size.w.toDouble(), size.h.toDouble()),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.translate(size.w / 2, size.h / 2);
+      canvas.rotate(rotationDeg * math.pi / 180);
+      canvas.scale(size.scale);
+      canvas.translate(-cx, -cy);
+      final paint = ui.Paint()
+        ..colorFilter = ui.ColorFilter.matrix(_grayMatrix)
+        ..filterQuality = size.scale > 1 ? ui.FilterQuality.high : ui.FilterQuality.medium;
+      canvas.drawImage(_image, ui.Offset.zero, paint);
+      final picture = recorder.endRecording();
+      raw = await picture.toImage(size.w, size.h);
+      picture.dispose();
+
+      final data = await raw.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) return null;
+      final result = await compute(
+        _cleanTask,
+        _CleanJob(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), size.w, size.h, true),
+      );
+
+      final done = Completer<ui.Image>();
+      ui.decodeImageFromPixels(result.rgba, size.w, size.h, ui.PixelFormat.rgba8888, done.complete);
+      cleaned = await done.future;
+      final png = await _writePng(cleaned, tag);
+      if (png == null) return null;
+      return CleanedImage(
+        EnhancedImage(
+          png.path,
+          png.width,
+          png.height,
+          transform: ImageTransform(
+            rotationDeg: rotationDeg,
+            scale: size.scale,
+            cropCx: cx,
+            cropCy: cy,
+            outW: size.w.toDouble(),
+            outH: size.h.toDouble(),
+          ),
+        ),
+        result.quality,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      raw?.dispose();
+      cleaned?.dispose();
+    }
+  }
+
   /// Citra keabuan beresolusi rendah untuk analisis bentuk (mis. mendeteksi
   /// huruf yang tersusun vertikal).
   Future<GrayImage?> renderGray(int maxSide) async {
@@ -247,8 +360,6 @@ class EnhancerSession {
       out?.dispose();
     }
   }
-
-  // ---------------------------------------------------------------------
 
   static const List<double> _grayMatrix = [
     0.299, 0.587, 0.114, 0, 0, //

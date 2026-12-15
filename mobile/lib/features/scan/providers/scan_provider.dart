@@ -172,7 +172,7 @@ class ScanController extends StateNotifier<ScanState> {
     if (text.trim().isEmpty) {
       state = state.copyWith(
         isProcessing: false,
-        errorMessage: 'Teks belum terbaca. Dekatkan kamera atau pakai zoom, lalu coba lagi.',
+        errorMessage: _ocr.lastHint ?? 'Teks belum terbaca. Dekatkan kamera atau pakai zoom, lalu coba lagi.',
       );
       return;
     }

@@ -108,16 +108,6 @@ class OcrVoting {
   static int _alnum(String s) => RegExp(r'[\p{L}\p{N}]', unicode: true).allMatches(s).length;
 }
 
-/// Koreksi kata berbasis kamus untuk kata berkeyakinan rendah.
-///
-/// Pengenal teks sering salah membaca satu huruf pada tulisan tangan
-/// ("bahan" menjadi "behan"). Koreksi hanya dilakukan bila seluruh syarat
-/// berikut terpenuhi, agar nama, singkatan, dan istilah asing tidak berubah:
-///  - keyakinan kata di bawah ambang,
-///  - kata ditulis huruf kecil seluruhnya dan tidak ada di kamus
-///    (termasuk bentuk berimbuhan bahasa Indonesia),
-///  - tepat satu kandidat kamus berjarak satu suntingan yang jelas lebih
-///    unggul dari kandidat lain.
 class WordCorrector {
   WordCorrector(this._words);
 
@@ -147,16 +137,13 @@ class WordCorrector {
 
   static const _digitToLetter = {'0': 'o', '1': 'l', '5': 's', '4': 'a', '8': 'b', '6': 'g'};
 
-  OcrLine correctLine(OcrLine line, {double maxConfidence = 0.78}) {
+  OcrLine correctLine(OcrLine line, {double maxConfidence = 0.9}) {
     if (line.words.isEmpty) return line;
     var changed = false;
     final out = <OcrWord>[];
     for (final w in line.words) {
       final conf = w.confidence;
-      // Huruf v dan w sering tertukar pada tulisan tangan, sehingga kata yang
-      // mengandungnya diperiksa pada ambang keyakinan yang lebih tinggi.
-      final limit = RegExp(r'[vw]').hasMatch(w.text) ? math.max(maxConfidence, 0.92) : maxConfidence;
-      if (conf == null || conf >= limit) {
+      if (conf == null || conf >= maxConfidence) {
         out.add(w);
         continue;
       }
@@ -175,11 +162,19 @@ class WordCorrector {
     final m = RegExp(r'^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$', unicode: true).firstMatch(w.text);
     if (m == null) return w.text;
     final lead = m.group(1)!, core = m.group(2)!, tail = m.group(3)!;
-    if (core.length < 4 || core.length > 16) return w.text;
+    if (core.length < 2 || core.length > 16) return w.text;
+    final conf = w.confidence ?? 1.0;
+
+    // Angka yang tercampur O, l, atau I ("2O26" -> "2026").
+    if (RegExp(r'\d').hasMatch(core) && RegExp(r'^[\dOolI|]+$').hasMatch(core)) {
+      final fixed = core.replaceAll(RegExp(r'[Oo]'), '0').replaceAll(RegExp(r'[lI|]'), '1');
+      return '$lead$fixed$tail';
+    }
+    if (core.length < 4) return w.text;
 
     var token = core;
 
-    // Angka yang menyusup di antara huruf ("b4han") dipetakan ke huruf mirip.
+    // Angka yang menyusup di antara huruf ("b4han" -> "bahan").
     if (RegExp(r'\d').hasMatch(token)) {
       final digits = RegExp(r'\d').allMatches(token).length;
       if (digits > token.length * 0.4) return w.text;
@@ -188,12 +183,93 @@ class WordCorrector {
       return w.text;
     }
 
+    // Huruf kapital nyasar di tengah kata ("sEdang" -> "sedang").
+    if (RegExp(r'^[a-z]+[A-Z]+[a-z]*$').hasMatch(token) && _isKnown(token.toLowerCase())) {
+      return '$lead${token.toLowerCase()}$tail';
+    }
+
     if (!RegExp(r'^[a-z]+$').hasMatch(token)) return w.text; // hanya huruf kecil
     if (_isKnown(token)) return w.text;
 
-    final best = _bestCandidate(token, w.symbolConfidences, lead.length, minScore: 0.9);
-    if (best == null) return w.text;
-    return '$lead$best$tail';
+    // Kata kurang yakin, satu suntingan, dibantu skor keyakinan per huruf.
+    if (conf < 0.78) {
+      final best = _bestCandidate(token, w.symbolConfidences, lead.length, minScore: 0.9);
+      if (best != null) return '$lead$best$tail';
+    }
+
+    // Huruf yang mirip secara visual (u/v, rn/m, cl/d, ...): terima hanya bila
+    // tepat satu kandidat kamus.
+    final alt = _confusableFix(token);
+    return alt == null ? w.text : '$lead$alt$tail';
+  }
+
+  /// Pasangan yang sangat mirip bernilai lebih tinggi.
+  static const _strongPairs = {'uv', 'ao', 'ae', 'li', 'nh', 'rn:m', 'cl:d', 'vv:w', 'ii:u', 'oc'};
+
+  static double _weight(String a, String b) {
+    final k1 = '$a$b', k2 = '$b$a', k3 = '$a:$b', k4 = '$b:$a';
+    return (_strongPairs.contains(k1) || _strongPairs.contains(k2) || _strongPairs.contains(k3) || _strongPairs.contains(k4))
+        ? 1.0
+        : 0.6;
+  }
+
+  /// Pengganti yang mirip secara visual, termasuk urutan dua huruf.
+  static final Map<String, List<String>> _swaps = () {
+    final map = <String, List<String>>{};
+    void add(String a, String b) {
+      map.putIfAbsent(a, () => []).add(b);
+      map.putIfAbsent(b, () => []).add(a);
+    }
+
+    for (final p in _confusable) {
+      add(p[0], p[1]);
+    }
+    add('rn', 'm');
+    add('cl', 'd');
+    add('vv', 'w');
+    add('ii', 'u');
+    return map;
+  }();
+
+  /// Menukar satu atau dua posisi dengan huruf mirip lalu mencari kata kamus.
+  /// Null bila tidak ada kandidat atau hasilnya ambigu.
+  String? _confusableFix(String token) {
+    final scores = <String, double>{};
+
+    List<(String, double)> single(String t) {
+      final out = <(String, double)>[];
+      for (var i = 0; i < t.length; i++) {
+        for (final len in const [1, 2]) {
+          if (i + len > t.length) continue;
+          final seg = t.substring(i, i + len);
+          for (final alt in _swaps[seg] ?? const <String>[]) {
+            out.add((t.substring(0, i) + alt + t.substring(i + len), _weight(seg, alt)));
+          }
+        }
+      }
+      return out;
+    }
+
+    final first = single(token);
+    for (final (c, wgt) in first) {
+      if (c.length >= 4 && _words.contains(c)) {
+        scores.update(c, (v) => math.max(v, wgt), ifAbsent: () => wgt);
+      }
+    }
+    if (scores.isEmpty && token.length <= 12) {
+      for (final (c, w1) in first) {
+        for (final (d, w2) in single(c)) {
+          if (d.length >= 4 && d != token && _words.contains(d)) {
+            final sc = (w1 + w2) / 2 - 0.2;
+            scores.update(d, (v) => math.max(v, sc), ifAbsent: () => sc);
+          }
+        }
+      }
+    }
+    if (scores.isEmpty) return null;
+    final ranked = scores.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    if (ranked.length > 1 && ranked[0].value - ranked[1].value < 0.15) return null;
+    return ranked.first.key;
   }
 
   /// Mencari kandidat kamus berjarak satu suntingan dari [token]. Mengembalikan
@@ -264,6 +340,10 @@ class WordCorrector {
   static final _lettersOnly = RegExp(r'^[A-Za-z]+$');
   static final _splitTail = RegExp(r'^([A-Za-z]+)([^A-Za-z0-9]*)$');
 
+  /// Menyatukan kata yang terpotong akibat jarak antar-huruf pada tulisan
+  /// tangan atau teks berjarak, misalnya "Sed ang" menjadi "Sedang" dan
+  /// "d isable" menjadi "disable". Potongan digabung hanya bila hasilnya kata
+  /// yang ada di kamus dan potongannya sendiri bukan kata yang utuh.
   OcrLine mergeFragments(OcrLine line) {
     final ws = line.words;
     if (ws.length < 2) return line;

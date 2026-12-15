@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import 'glyph_stack.dart';
+import 'image_cleaner.dart';
 import 'image_enhancer.dart';
 import 'image_transform.dart';
 import 'jpeg_meta.dart';
@@ -42,6 +43,7 @@ class _Variant {
     this.onlyIfPoor = false,
     this.enlarge = false,
     this.onlyIfEmpty = false,
+    this.clean = false,
   });
 
   final String tag;
@@ -51,10 +53,16 @@ class _Variant {
   final bool onlyIfPoor;
   final bool enlarge;
   final bool onlyIfEmpty;
+
+  /// Dijernihkan lewat [ImageCleaner].
+  final bool clean;
 }
 
 List<GlyphStack> _detectStacks(GrayImage g) => GlyphStackDetector.detect(g.pixels, g.width, g.height);
 
+/// OCR bertahap: foto asli lebih dulu, varian lain (diluruskan, dijernihkan,
+/// diperbesar, invert) hanya bila hasil belum memadai. Hasil digabung per kata,
+/// dikoreksi dengan kamus, lalu disusun oleh [TextLayoutAnalyzer].
 class OcrService {
   OcrService() {
     _corrector = _loadCorrector();
@@ -64,6 +72,9 @@ class OcrService {
   late final Future<WordCorrector?> _corrector;
 
   static const _budget = Duration(milliseconds: 3500);
+
+  /// Petunjuk bila tidak ada teks terbaca, berdasarkan kualitas gambar terukur.
+  String? lastHint;
 
   Future<WordCorrector?> _loadCorrector() async {
     try {
@@ -86,6 +97,8 @@ class OcrService {
     double? focusY,
   }) async {
     final sw = Stopwatch()..start();
+    lastHint = null;
+    ImageQuality? quality;
     final meta = await JpegMeta.read(imagePath);
     final corrector = await _corrector;
     final passes = <_Pass>[];
@@ -162,8 +175,6 @@ class OcrService {
         focusX: focusX,
         focusY: focusY,
       );
-      // Jaring pengaman: bila penyaringan membuang semuanya padahal OCR melihat
-      // teks, tampilkan hasil tanpa penyaringan daripada kosong.
       if (layout.isEmpty && lines.isNotEmpty) {
         layout = TextLayoutAnalyzer.analyze(lines, imageW: known ? pw : null, imageH: known ? ph : null, relaxed: true);
       }
@@ -173,14 +184,14 @@ class OcrService {
     bool outOfTime() => sw.elapsed > _budget;
 
     try {
-      // Tahap 1: foto asli.
+      // foto asli.
       await runPass('asli', imagePath, meta?.width.toDouble(), meta?.height.toDouble());
       var cur = assemble();
 
       bool satisfied() =>
           cur != null && cur.layout.isGood && cur.primary.layout.chars >= 3 && !_hasLowConfidence(cur.lines);
 
-      // Tahap 2: teks pendek (papan, label) -> baca huruf yang tersusun vertikal.
+      // teks pendek (papan, label) -> baca huruf yang tersusun vertikal.
       final shortText = cur == null || cur.layout.chars < 25;
       if (shortText) {
         session = await EnhancerSession.open(imagePath, meta: meta);
@@ -198,21 +209,21 @@ class OcrService {
         }
       }
 
-      // Tahap 3-5: varian gambar, hanya dijalankan bila diperlukan.
+      // varian gambar, hanya dijalankan bila diperlukan.
       if (!satisfied() && !outOfTime()) {
         session ??= await EnhancerSession.open(imagePath, meta: meta);
         final s = session;
         if (s != null) {
-          // Teks miring atau terputar: luruskan lebih dulu.
+          // Teks miring atau terputar luruskan lebih dulu.
           var rot = 0.0;
           if (passes.isNotEmpty && passes.first.layout.chars >= 3) {
             final angle = TextLayoutAnalyzer.dominantAngle(passes.first.data.lines);
             if (angle.abs() >= 6) rot = -angle;
           }
           final plan = <_Variant>[
-            if (rot != 0) _Variant('lurus', rotation: rot) else const _Variant('jernih'),
+            if (rot != 0) _Variant('lurus', rotation: rot, clean: true) else const _Variant('bersih', clean: true),
             _Variant('tegas', contrast: 2.4, rotation: rot),
-            if (rot == 0) const _Variant('perbesar', contrast: 1.4, enlarge: true),
+            if (rot == 0) const _Variant('perbesar', enlarge: true, clean: true),
             _Variant('invert', invert: true, rotation: rot, onlyIfPoor: true),
             if (rot == 0) const _Variant('putar90', rotation: 90, onlyIfEmpty: true),
             if (rot == 0) const _Variant('putar270', rotation: -90, onlyIfEmpty: true),
@@ -232,16 +243,36 @@ class OcrService {
               if (target == null) continue;
               region = target.$1;
               scale = target.$2;
+            } else if (v.clean && v.rotation == 0) {
+              // Diagnosis kualitas hanya pada area teks.
+              region = _textRegion(cur, s);
             }
 
-            final img = await s.renderVariant(
-              invert: v.invert,
-              contrast: v.contrast,
-              rotationDeg: v.rotation,
-              scale: scale,
-              region: region,
-              tag: v.tag,
-            );
+            EnhancedImage? img;
+            if (v.clean) {
+              final cleaned = await s.renderCleaned(
+                region: region,
+                rotationDeg: v.rotation,
+                scale: scale,
+                maxSide: v.enlarge ? 2400 : 1600,
+                tag: v.tag,
+              );
+              img = cleaned?.image;
+              if (cleaned != null && region != null) quality = cleaned.quality;
+              if (cleaned != null) {
+                debugPrint('OCR[${v.tag}] ketajaman=${cleaned.quality.sharpness.toStringAsFixed(2)} '
+                    'tak-merata=${cleaned.quality.unevenness.toStringAsFixed(2)}');
+              }
+            } else {
+              img = await s.renderVariant(
+                invert: v.invert,
+                contrast: v.contrast,
+                rotationDeg: v.rotation,
+                scale: scale,
+                region: region,
+                tag: v.tag,
+              );
+            }
             if (img == null) continue;
             temps.add(img.path);
             await runPass(
@@ -256,7 +287,9 @@ class OcrService {
         }
       }
 
-      return cur?.layout.text ?? '';
+      final text = cur?.layout.text ?? '';
+      if (text.trim().isEmpty) lastHint = _hintFor(quality);
+      return text;
     } finally {
       debugPrint('OCR selesai ${sw.elapsedMilliseconds}ms');
       session?.dispose();
@@ -268,18 +301,11 @@ class OcrService {
     }
   }
 
-  // ---------------------------------------------------------------------
-
-  /// Area teks dan skala pembesaran bila teks terlalu kecil (misalnya hasil
-  /// zoom dari jarak jauh). Null bila teks sudah cukup besar.
-  static (ui.Rect, double)? _enlargeTarget(_Assembled? cur, EnhancerSession s) {
+  /// Kotak pembatas seluruh teks (koordinat sesi); null bila belum ada teks.
+  static ui.Rect? _textRegion(_Assembled? cur, EnhancerSession s) {
     if (cur == null || cur.lines.isEmpty) return null;
     final pw = cur.primary.data.width, ph = cur.primary.data.height;
     if (pw <= 0 || ph <= 0) return null;
-    final heights = [for (final l in cur.lines) l.height]..sort();
-    final medH = heights[heights.length ~/ 2] * (s.width / pw);
-    if (medH >= 28) return null;
-
     var x0 = double.infinity, y0 = double.infinity;
     var x1 = -double.infinity, y1 = -double.infinity;
     for (final l in cur.lines) {
@@ -297,8 +323,24 @@ class OcrService {
       math.min(s.width.toDouble(), x1 + mx),
       math.min(s.height.toDouble(), y1 + my),
     );
-    final scale = (40 / math.max(medH, 6)).clamp(1.5, 4.0);
-    return (rect, scale);
+    return (rect.width < 24 || rect.height < 24) ? null : rect;
+  }
+
+  /// Area teks dan skala pembesaran bila teks terlalu kecil (zoom jauh).
+  static (ui.Rect, double)? _enlargeTarget(_Assembled? cur, EnhancerSession s) {
+    final rect = _textRegion(cur, s);
+    if (cur == null || rect == null) return null;
+    final heights = [for (final l in cur.lines) l.height]..sort();
+    final medH = heights[heights.length ~/ 2] * (s.width / cur.primary.data.width);
+    if (medH >= 28) return null;
+    return (rect, (40 / math.max(medH, 6)).clamp(1.5, 4.0).toDouble());
+  }
+
+  static String? _hintFor(ImageQuality? q) {
+    if (q == null) return null;
+    if (q.blurry) return 'Gambar kurang tajam. Tahan HP stabil sampai fokus terkunci, lalu coba lagi.';
+    if (q.shadowed) return 'Cahaya tidak merata. Hindari bayangan atau nyalakan flash, lalu coba lagi.';
+    return null;
   }
 
   static OcrLine _mapLine(OcrLine l, ImageTransform t) {
@@ -387,8 +429,6 @@ class OcrService {
     }
     return false;
   }
-
-  // ---- Huruf tersusun vertikal -----------------------------------------
 
   /// Mengembalikan susunan huruf dalam koordinat sesi ([session]).
   Future<List<OcrLine>> _readGlyphStacks(

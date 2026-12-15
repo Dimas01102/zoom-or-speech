@@ -8,6 +8,7 @@ class CameraService {
   CameraController? _controller;
   bool _isTorchOn = false;
   DateTime? _lastManualFocusAt;
+  DateTime? _lastZoomAt;
   Timer? _refocusTimer;
 
   /// Titik fokus terakhir yang diketuk pengguna, relatif terhadap area pratinjau (0..1).
@@ -44,9 +45,6 @@ class CameraService {
 
     _controller = CameraController(
       backCamera,
-      // ultraHigh (sekitar 8 MP) sudah memadai untuk OCR. Preset max dapat
-      // menghasilkan 50-108 MP pada sebagian perangkat sehingga memperlambat
-      // pemrosesan dan menambah penggunaan memori tanpa menambah detail teks.
       ResolutionPreset.ultraHigh,
       enableAudio: false,
     );
@@ -79,6 +77,7 @@ class CameraService {
     final target = level.clamp(_minZoom, _maxZoom).toDouble();
     if ((target - _zoomLevel).abs() < 0.01) return;
     _zoomLevel = target;
+    _lastZoomAt = DateTime.now();
     try {
       await _controller!.setZoomLevel(target);
     } catch (_) {}
@@ -135,12 +134,22 @@ class CameraService {
       throw StateError('Kamera belum diinisialisasi.');
     }
 
-    final lastFocus = _lastManualFocusAt;
-    if (lastFocus != null) {
-      final sinceFocus = DateTime.now().difference(lastFocus);
-      if (sinceFocus < const Duration(milliseconds: 800)) {
-        await Future.delayed(const Duration(milliseconds: 250) - sinceFocus);
-      }
+    // Zoom baru berubah dan fokus ulang masih tertunda
+    if (_refocusTimer?.isActive ?? false) {
+      _refocusTimer!.cancel();
+      await _applyFocus(recentFocusPoint ?? const Offset(0.5, 0.5));
+    }
+
+    // Tunggu fokus stabil. Makin besar zoom, makin lama autofocus mencari.
+    // Bila kamera sudah tenang, foto diambil tanpa jeda tambahan.
+    final last = [_lastZoomAt, _lastManualFocusAt].whereType<DateTime>().fold<DateTime?>(
+          null,
+          (a, b) => a == null || b.isAfter(a) ? b : a,
+        );
+    if (last != null) {
+      final settle = Duration(milliseconds: (300 + 120 * (_zoomLevel - 1)).clamp(300.0, 900.0).round());
+      final since = DateTime.now().difference(last);
+      if (since < settle) await Future.delayed(settle - since);
     }
 
     return _controller!.takePicture();
