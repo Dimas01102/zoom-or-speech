@@ -64,12 +64,11 @@ List<GlyphStack> _detectStacks(GrayImage g) => GlyphStackDetector.detect(g.pixel
 /// diperbesar, invert) hanya bila hasil belum memadai. Hasil digabung per kata,
 /// dikoreksi dengan kamus, lalu disusun oleh [TextLayoutAnalyzer].
 class OcrService {
-  OcrService() {
-    _corrector = _loadCorrector();
-  }
+  OcrService();
 
-  final _recognizer = TextRecognizer(script: TextRecognitionScript.latin);
-  late final Future<WordCorrector?> _corrector;
+  // Lazy agar subclass palsu di test tidak memuat ML Kit maupun aset kamus.
+  late final _recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+  late final Future<WordCorrector?> _corrector = _loadCorrector();
 
   static const _budget = Duration(milliseconds: 3500);
 

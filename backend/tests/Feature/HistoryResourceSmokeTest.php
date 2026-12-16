@@ -7,13 +7,13 @@ use App\Models\Admin;
 use App\Models\History;
 use App\Models\User;
 use Filament\Tables\Actions\ViewAction;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Livewire\Livewire;
+use Tests\Support\UsesInMemoryDatabase;
 use Tests\TestCase;
 
 class HistoryResourceSmokeTest extends TestCase
 {
-    use DatabaseTransactions;
+    use UsesInMemoryDatabase;
 
     private function admin(): Admin
     {

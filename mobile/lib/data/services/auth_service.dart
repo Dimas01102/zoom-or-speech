@@ -3,11 +3,14 @@ import 'package:flutter/foundation.dart'; // Untuk kIsWeb
 import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
-  AuthService({FirebaseAuth? firebaseAuth})
-      : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
+  AuthService({FirebaseAuth? firebaseAuth}) : _injectedAuth = firebaseAuth;
 
-  final FirebaseAuth _firebaseAuth;
-  final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
+  final FirebaseAuth? _injectedAuth;
+
+  // Lazy: subclass palsu di test yang meng-override semua anggota tidak
+  // menyentuh Firebase/GoogleSignIn sama sekali.
+  late final FirebaseAuth _firebaseAuth = _injectedAuth ?? FirebaseAuth.instance;
+  late final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
   bool _googleSignInReady = false;
 
   Future<void> _ensureGoogleSignInReady() async {

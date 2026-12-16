@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../output/pages/tts_result_page.dart';
 import '../../output/pages/zoom_result_page.dart';
 import '../../output/providers/output_mode_provider.dart';
+import '../../../data/services/camera_service.dart';
 import '../providers/scan_provider.dart';
 
 class ScanPage extends ConsumerStatefulWidget {
@@ -26,10 +27,13 @@ class _ScanPageState extends ConsumerState<ScanPage> {
   double _baseZoom = 1.0; // zoom saat pinch dimulai
   bool _chosen = false;
   bool _fresh = false; // true setelah state scan lama dibersihkan
+  // Disimpan di initState supaya dispose() tidak memakai ref (Riverpod melarang ref.read di dispose).
+  late final CameraService _camera;
 
   @override
   void initState() {
     super.initState();
+    _camera = ref.read(cameraServiceProvider);
     Future.microtask(() {
       final c = ref.read(scanControllerProvider.notifier);
       // State provider ini bersihkan sisa scan sebelumnya dulu
@@ -311,7 +315,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
   @override
   void dispose() {
     _focusIndicatorTimer?.cancel();
-    ref.read(cameraServiceProvider).dispose();
+    _camera.dispose();
     super.dispose();
   }
 }
