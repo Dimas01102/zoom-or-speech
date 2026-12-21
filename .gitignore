@@ -83,3 +83,12 @@ firebase.json
 .firebaserc 
 firebase.json 
 .firebaserc 
+
+# Python & laporan hasil pengujian Selenium
+__pycache__/
+*.py[cod]
+selenium-tests/laporan/
+perubahan_testing.txt
+AGENTS.md
+DESIGN.md
+PRD.md

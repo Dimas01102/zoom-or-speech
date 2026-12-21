@@ -9,12 +9,11 @@ use Filament\Pages\Auth\Login as BaseLogin;
 
 class Login extends BaseLogin
 {
-
     protected function getEmailFormComponent(): Component
     {
         return TextInput::make('username')
             ->label(__('Username'))
-            ->placeholder('Masukkan username Anda')
+            ->placeholder(__('Masukkan username Anda'))
             ->required()
             ->autocomplete()
             ->autofocus()
@@ -24,7 +23,7 @@ class Login extends BaseLogin
     protected function getPasswordFormComponent(): Component
     {
         return parent::getPasswordFormComponent()
-            ->placeholder('Masukkan password Anda');
+            ->placeholder(__('Masukkan password Anda'));
     }
 
     protected function getCredentialsFromFormData(array $data): array
@@ -38,8 +37,8 @@ class Login extends BaseLogin
     protected function throwFailureValidationException(): never
     {
         Notification::make()
-            ->title('Login gagal')
-            ->body('Nama Pengguna atau password yang Anda masukkan salah.')
+            ->title(__('Login gagal'))
+            ->body(__('Nama Pengguna atau password yang Anda masukkan salah.'))
             ->danger()
             ->send();
 

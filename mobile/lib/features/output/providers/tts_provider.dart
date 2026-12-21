@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -25,13 +27,13 @@ class TtsPlaybackState {
 
 final ttsControllerProvider =
     StateNotifierProvider<TtsController, TtsPlaybackState>((ref) {
-  return TtsController(ref.watch(ttsServiceProvider));
-});
+      return TtsController(ref.watch(ttsServiceProvider));
+    });
 
 class TtsController extends StateNotifier<TtsPlaybackState> {
   TtsController(this._service) : super(const TtsPlaybackState()) {
     _service.onStart = () => _started = true;
-    _service.onComplete = () => state = state.copyWith(isSpeaking: false);
+    _service.onComplete = _handleComplete;
     _service.setSpeechRate(state.speechRate);
   }
 
@@ -50,33 +52,66 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
   String _lastText = '';
   bool _started = false;
 
+  /// Potongan teks yang sedang dibacakan (bisa beda bahasa per potongan).
+  List<TtsSegment> _segments = const [];
+  int _segmentIndex = 0;
+
   int _gen = 0;
 
   Future<void> play(String text) async {
     _gen++;
-    await _speak(text);
+    await _speak(text, _gen);
   }
 
-  Future<void> _speak(String text) async {
+  Future<void> _speak(String text, int gen) async {
     _lastText = text;
     _started = false;
     state = state.copyWith(isSpeaking: true);
-    await _applyLanguageFor(text);
-    await _service.speak(text.replaceAll(RegExp(r'[ \t]+'), ' '));
+    final normalized = text.replaceAll(RegExp(r'[ \t]+'), ' ');
+    _segments = LanguageDetector.segment(
+      normalized,
+      defaultLanguage: _baseLanguage ?? 'id-ID',
+    );
+    _segmentIndex = 0;
+    if (_segments.isEmpty) {
+      state = state.copyWith(isSpeaking: false);
+      return;
+    }
+    await _speakCurrentSegment(gen);
   }
 
-  /// Suara mengikuti bahasa teks bila terdeteksi dengan yakin (Indonesia atau
-  /// Inggris) bila tidak, dipakai bahasa pilihan pengguna.
-  Future<void> _applyLanguageFor(String text) async {
-    final target = LanguageDetector.detect(text) ?? _baseLanguage;
-    if (target == null || target == _activeLanguage) return;
-    await _service.setLanguage(target);
-    _activeLanguage = target;
+  Future<void> _speakCurrentSegment(int gen) async {
+    if (gen != _gen) return;
+    if (_segmentIndex < 0 || _segmentIndex >= _segments.length) return;
+    final segment = _segments[_segmentIndex];
+    await _applyLanguage(segment.language);
+    if (gen != _gen) return;
+    await _service.speak(segment.text);
+  }
+
+  void _handleComplete() {
+    if (!mounted || !state.isSpeaking) return;
+    if (_segmentIndex + 1 < _segments.length) {
+      _segmentIndex++;
+      unawaited(_speakCurrentSegment(_gen));
+      return;
+    }
+    state = state.copyWith(isSpeaking: false);
+  }
+
+  /// Diganti ke bahasa potongan saat ini bila berbeda dari bahasa mesin aktif.
+  Future<void> _applyLanguage(String language) async {
+    if (language == _activeLanguage) return;
+    await _service.setLanguage(language);
+    _activeLanguage = language;
   }
 
   Future<void> stop() async {
     final gen = ++_gen;
+    _segments = const [];
+    _segmentIndex = 0;
     await _service.stop();
+    if (!mounted) return;
     if (gen == _gen) state = state.copyWith(isSpeaking: false);
   }
 
@@ -88,6 +123,7 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
 
   Future<void> setSpeechRate(double rate) async {
     await _service.setSpeechRate(rate);
+    if (!mounted) return;
     state = state.copyWith(speechRate: rate);
   }
 
@@ -98,8 +134,9 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
     final gen = ++_gen;
     final wasSpeaking = state.isSpeaking;
     await _service.setSpeechRate(rate);
+    if (!mounted) return;
     state = state.copyWith(speechRate: rate);
-    if (gen != _gen) return; 
+    if (gen != _gen) return;
     if (wasSpeaking && _lastText.isNotEmpty) await _restart(gen);
   }
 
@@ -110,16 +147,16 @@ class TtsController extends StateNotifier<TtsPlaybackState> {
       await _service.stop();
       await Future<void>.delayed(_restartGap);
       if (gen != _gen) return;
-      await _speak(_lastText);
+      await _speak(_lastText, gen);
       await Future<void>.delayed(_startTimeout);
       if (gen != _gen || _started) return;
     }
-    if (gen == _gen && !_started) {
+    if (mounted && gen == _gen && !_started) {
       state = state.copyWith(isSpeaking: false);
     }
   }
 
-  /// [bahasa] = 'id' atau 'en' dari user_setting 
+  /// [bahasa] = 'id' atau 'en' dari user_setting
   Future<void> setLanguageFromBahasa(String bahasa) {
     final code = bahasa == 'en' ? 'en-US' : 'id-ID';
     _baseLanguage = code;

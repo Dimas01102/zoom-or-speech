@@ -29,7 +29,13 @@ void main() {
   test('play menyetel bahasa terdeteksi lalu bicara', () async {
     await controller.play('The cat is on the table and it is happy');
     expect(controller.state.isSpeaking, isTrue);
-    expect(tts.calls, containsAllInOrder(['lang:en-US', 'speak:The cat is on the table and it is happy']));
+    expect(
+      tts.calls,
+      containsAllInOrder([
+        'lang:en-US',
+        'speak:The cat is on the table and it is happy',
+      ]),
+    );
   });
 
   test('play merapatkan spasi dan tab berulang', () async {
@@ -56,7 +62,10 @@ void main() {
   test('setLanguageFromBahasa memetakan id dan en', () async {
     await controller.setLanguageFromBahasa('en');
     await controller.setLanguageFromBahasa('id');
-    expect(tts.calls.where((c) => c.startsWith('lang:')), ['lang:en-US', 'lang:id-ID']);
+    expect(tts.calls.where((c) => c.startsWith('lang:')), [
+      'lang:en-US',
+      'lang:id-ID',
+    ]);
   });
 
   test('selesai berbicara mengembalikan isSpeaking ke false', () async {
@@ -90,15 +99,47 @@ void main() {
     await controller.play('halo dunia');
     tts.calls.clear();
     await controller.setSpeechRateAndApply(0.3);
-    expect(tts.calls, containsAllInOrder(['rate:0.3', 'stop', 'speak:halo dunia']));
+    expect(
+      tts.calls,
+      containsAllInOrder(['rate:0.3', 'stop', 'speak:halo dunia']),
+    );
     expect(controller.state.speechRate, 0.3);
   });
 
-  test('mesin tidak pernah mulai: dicoba ulang lalu isSpeaking false', () async {
-    tts.startOnSpeak = false;
-    await controller.play('halo');
-    await controller.replay('halo');
-    expect(tts.calls.where((c) => c == 'speak:halo').length, greaterThanOrEqualTo(3));
+  test(
+    'mesin tidak pernah mulai: dicoba ulang lalu isSpeaking false',
+    () async {
+      tts.startOnSpeak = false;
+      await controller.play('halo');
+      await controller.replay('halo');
+      expect(
+        tts.calls.where((c) => c == 'speak:halo').length,
+        greaterThanOrEqualTo(3),
+      );
+      expect(controller.state.isSpeaking, isFalse);
+    },
+  );
+
+  test('kalimat campuran berganti bahasa di antara potongan', () async {
+    tts.calls.clear();
+    await controller.play('Saya suka main game online di rumah.');
+    expect(
+      tts.calls,
+      containsAllInOrder(['lang:id-ID', 'speak:Saya suka main']),
+    );
+    expect(controller.state.isSpeaking, isTrue);
+
+    tts.completion!();
+    await Future<void>.delayed(Duration.zero);
+    expect(tts.calls, containsAllInOrder(['lang:en-US', 'speak:game online']));
+    expect(controller.state.isSpeaking, isTrue);
+
+    tts.completion!();
+    await Future<void>.delayed(Duration.zero);
+    expect(tts.calls, containsAllInOrder(['lang:id-ID', 'speak:di rumah.']));
+    expect(controller.state.isSpeaking, isTrue);
+
+    tts.completion!();
     expect(controller.state.isSpeaking, isFalse);
   });
 }

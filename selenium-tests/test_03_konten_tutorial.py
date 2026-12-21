@@ -116,6 +116,7 @@ def test_KON_11_tombol_simpan_dan_buat_lagi(admin, judul_uji):
 
 
 def test_KON_12_tombol_batal_kembali_ke_daftar(admin):
+    jelas.open_page(admin, "konten")
     admin.get(jelas.url("konten/create"))
     jelas.click_button_text(admin, ["Batal", "Cancel"])
     wait(admin).until(lambda d: d.current_url.rstrip("/").endswith("/admin/konten"))

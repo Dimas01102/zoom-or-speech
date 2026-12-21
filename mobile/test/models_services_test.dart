@@ -556,5 +556,44 @@ Pengantar singkat.
 
       expect(tts.spoken, isEmpty);
     });
+
+    test('TC13 kalimat campuran dibacakan per potongan dengan logat masing-masing', () async {
+      final tts = FakeTtsService();
+      final c = TtsController(tts);
+
+      await c.play('Saya suka membaca buku The Great Gatsby yang sangat menarik.');
+
+      expect(tts.languages, ['id-ID']);
+      expect(tts.spoken, ['Saya suka membaca buku']);
+      expect(c.state.isSpeaking, isTrue);
+
+      tts.onCompleteCb!();
+      await Future<void>.delayed(Duration.zero);
+      expect(tts.languages, ['id-ID', 'en-US']);
+      expect(tts.spoken, ['Saya suka membaca buku', 'The Great Gatsby']);
+      expect(c.state.isSpeaking, isTrue);
+
+      tts.onCompleteCb!();
+      await Future<void>.delayed(Duration.zero);
+      expect(tts.languages, ['id-ID', 'en-US', 'id-ID']);
+      expect(tts.spoken.last, 'yang sangat menarik.');
+      expect(c.state.isSpeaking, isTrue);
+
+      tts.onCompleteCb!();
+      expect(c.state.isSpeaking, isFalse);
+    });
+
+    test('TC14 stop di tengah antrean menghentikan potongan berikutnya', () async {
+      final tts = FakeTtsService();
+      final c = TtsController(tts);
+
+      await c.play('Saya suka membaca buku The Great Gatsby.');
+      await c.stop();
+      tts.onCompleteCb!();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(tts.spoken, ['Saya suka membaca buku']);
+      expect(c.state.isSpeaking, isFalse);
+    });
   });
 }

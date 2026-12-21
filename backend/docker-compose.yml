@@ -9,10 +9,8 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       DB_DATABASE: db_jelas
-      DB_USERNAME: postgres
-      DB_PASSWORD: "12345678"
-      RUN_MIGRATIONS: "true"
-      RUN_SEEDER: "false" 
+      RUN_MIGRATIONS: "false"
+      RUN_SEEDER: "false"
     volumes:
       - public_data:/shared-public
       - jelas_storage:/var/www/html/storage
@@ -44,11 +42,11 @@ services:
     environment:
       POSTGRES_DB: db_jelas
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "12345678"
+      POSTGRES_PASSWORD: "1234"
     ports:
-      - "127.0.0.1:5434:5432"   # opsional, port host 5434 (5432 dan 5433 dipakai PostgreSQL lokal)
+      - "127.0.0.1:5434:5432"
     volumes:
-      - pgdata:/var/lib/postgresql   # postgres 18: mount ke /var/lib/postgresql
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d db_jelas"]
       interval: 5s

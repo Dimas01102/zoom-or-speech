@@ -11,6 +11,7 @@ use Filament\Tables\Actions\DeleteBulkAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class UsageLogResource extends Resource
 {
@@ -18,6 +19,11 @@ class UsageLogResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-exclamation-triangle';
     protected static ?string $slug = 'log-aktivitas';
+
+    public static function getEloquentQuery(): Builder
+    {
+        return UsageLog::on('pgsql_admin');
+    }
 
     public static function getNavigationLabel(): string
     {

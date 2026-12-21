@@ -1,5 +1,6 @@
 """LOG: Log Aktivitas (hanya lihat, filter jenis, hapus). Butuh data seed."""
 import jelas
+from jelas import wait
 
 
 def _buka(admin):
@@ -42,14 +43,12 @@ def test_LOG_05_batal_hapus_log_tidak_menghapus(admin, seed):
 
 
 def test_LOG_06_hapus_satu_log(admin, seed):
-    import time
     _buka(admin)
     sebelum = jelas.row_count(admin, "selenium_hapus")
     assert sebelum >= 1
     jelas.click_row_action(admin, "selenium_hapus", jelas.DELETE_WORDS)
     jelas.confirm_modal(admin)
-    time.sleep(2)
-    assert jelas.row_count(admin, "selenium_hapus") == sebelum - 1
+    wait(admin).until(lambda d: jelas.row_count(d, "selenium_hapus") == sebelum - 1)
 
 
 def test_LOG_07_urutan_terbaru_di_atas(admin, seed):

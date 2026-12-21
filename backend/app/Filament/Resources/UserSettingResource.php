@@ -14,6 +14,7 @@ use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class UserSettingResource extends Resource
 {
@@ -21,6 +22,11 @@ class UserSettingResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-adjustments-horizontal';
     protected static ?string $slug = 'pengaturan-user';
+
+    public static function getEloquentQuery(): Builder
+    {
+        return UserSetting::on('pgsql_admin');
+    }
 
     public static function getNavigationLabel(): string
     {

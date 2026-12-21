@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
@@ -41,7 +42,7 @@ CANCEL_WORDS = ("Cancel", "Batal")
 
 
 def wait(d, t=None):
-    return WebDriverWait(d, t or TIMEOUT)
+    return WebDriverWait(d, t or TIMEOUT, ignored_exceptions=(StaleElementReferenceException,))
 
 
 def url(path=""):
@@ -96,15 +97,29 @@ def first_displayed(d, css):
     return False
 
 
+def _wait_livewire_ready(d):
+    def _ready(drv):
+        return drv.execute_script(
+            """
+            const el = document.querySelector('.fi-simple-main [wire\\\\:id], .fi-main [wire\\\\:id], [wire\\\\:id]');
+            return Boolean(window.Livewire && el && window.Livewire.find(el.getAttribute('wire:id')));
+            """
+        )
+
+    wait(d).until(_ready)
+
+
 def login(d, user=ADMIN_USER, pwd=ADMIN_PASS):
     d.get(url("login"))
     u = wait(d).until(EC.visibility_of_element_located((By.ID, "data.username")))
+    _wait_livewire_ready(d)
     u.clear()
     u.send_keys(user)
     p = d.find_element(By.ID, "data.password")
     p.clear()
     p.send_keys(pwd)
-    wait(d).until(lambda x: first_displayed(x, "form button[type='submit']")).click()
+    btn = wait(d).until(lambda x: first_displayed(x, "form button[type='submit']"))
+    btn.click()
 
 
 def login_ok(d, user=ADMIN_USER, pwd=ADMIN_PASS, t=60):
@@ -172,21 +187,40 @@ def set_native_select(d, field_id, value):
 
 
 def choose_filament_select(d, field_id, label_text):
-    """Select non-native Filament (searchable): klik pemicu lalu pilih opsi berdasarkan teks."""
-    trigger = wait(d).until(EC.presence_of_element_located((By.ID, field_id)))
+    """Select non-native Filament (Choices.js): klik .choices__inner lalu pilih opsi berdasarkan teks."""
+    sel = wait(d).until(EC.presence_of_element_located((By.ID, field_id)))
+    trigger = d.execute_script(
+        "return arguments[0].closest('.choices')?.querySelector('.choices__inner') || arguments[0];",
+        sel,
+    )
     d.execute_script("arguments[0].scrollIntoView({block:'center'})", trigger)
     try:
         trigger.click()
     except Exception:  # noqa: BLE001
         d.execute_script("arguments[0].click()", trigger)
-    opt = wait(d).until(EC.element_to_be_clickable(
-        (By.XPATH, f"//li[@role='option'][normalize-space(.)='{label_text}']")))
-    opt.click()
+
+    xp = f"//*[@role='option'][normalize-space(.)='{label_text}']"
+
+    def find_opt(drv):
+        for el in drv.find_elements(By.XPATH, xp):
+            try:
+                if el.is_displayed():
+                    return el
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    opt = wait(d).until(find_opt)
+    d.execute_script("arguments[0].scrollIntoView({block:'nearest'})", opt)
+    try:
+        opt.click()
+    except Exception:  # noqa: BLE001
+        d.execute_script("arguments[0].click()", opt)
 
 
 def submit_form(d):
-    """Tombol kirim form UTAMA. Jangan pakai 'form button[type=submit]' polos: form logout di
-    topbar punya tombol submit tersembunyi yang ikut terpilih dan tidak bisa diklik."""
+    """Tombol kirim form UTAMA. Nonaktifkan validasi HTML5 browser agar validasi server
+    Laravel/Filament tetap berjalan dan merender pesan error di DOM."""
     def find(drv):
         for sel in (".fi-main form button[type='submit']", "main form button[type='submit']",
                     "form#form button[type='submit']"):
@@ -195,34 +229,89 @@ def submit_form(d):
                 return el
         return False
     btn = wait(d).until(find)
-    d.execute_script("arguments[0].scrollIntoView({block:'center'})", btn)
-    btn.click()
+    d.execute_script(
+        "document.querySelectorAll('.fi-main form, main form, form#form').forEach(f => f.noValidate = true);"
+        "arguments[0].scrollIntoView({block:'center'});",
+        btn,
+    )
+    try:
+        btn.click()
+    except Exception:  # noqa: BLE001
+        d.execute_script("arguments[0].click()", btn)
 
 
 def click_button_text(d, words, within="//main | //*[contains(@class,'fi-main')]"):
     cond = " or ".join(f"contains(normalize-space(.),'{w}')" for w in words)
-    el = wait(d).until(EC.element_to_be_clickable(
-        (By.XPATH, f"({within})//*[self::a or self::button][{cond}]")))
+    xp = f"({within})//*[self::a or self::button][{cond}]"
+
+    def find_visible(drv):
+        for el in drv.find_elements(By.XPATH, xp):
+            try:
+                if el.is_displayed() and el.is_enabled():
+                    return el
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    el = wait(d).until(find_visible)
     d.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
-    el.click()
+    try:
+        el.click()
+    except Exception:  # noqa: BLE001
+        d.execute_script("arguments[0].click()", el)
+
+
+def _livewire_set_table(d, prop, value, input_css=""):
+    """Set properti Livewire tabel (tableSearch / tableFilters) dan tunggu sampai XHR + DOM selesai."""
+    wait(d).until(EC.presence_of_element_located((By.CSS_SELECTOR, ".fi-ta")))
+    d.set_script_timeout(TIMEOUT)
+    ok = d.execute_async_script(
+        """
+        const prop = arguments[0];
+        const val = arguments[1];
+        const inputCss = arguments[2];
+        const done = arguments[arguments.length - 1];
+        if (inputCss) {
+            const inp = document.querySelector(inputCss);
+            if (inp) inp.value = val;
+        }
+        const ta = document.querySelector('.fi-ta');
+        const lwEl = (ta && ta.closest('[wire\\\\:id]')) || document.querySelector('[wire\\\\:id]');
+        if (window.Livewire && lwEl) {
+            const comp = window.Livewire.find(lwEl.getAttribute('wire:id'));
+            if (comp && typeof comp.set === 'function') {
+                comp.set(prop, val).then(() => done(true)).catch(() => done(false));
+                return;
+            }
+        }
+        done(false);
+        """,
+        prop,
+        value,
+        input_css,
+    )
+    time.sleep(0.2)
+    return bool(ok)
 
 
 def search_table(d, text):
-    box = wait(d).until(EC.visibility_of_element_located(
-        (By.CSS_SELECTOR, ".fi-ta-search-field input, input[type='search']")))
-    box.clear()
-    box.send_keys(text)
-    time.sleep(1.8)  # debounce pencarian Filament + render ulang Livewire
+    if not _livewire_set_table(d, "tableSearch", text, ".fi-ta-search-field input, input[type='search']"):
+        box = wait(d).until(EC.visibility_of_element_located(
+            (By.CSS_SELECTOR, ".fi-ta-search-field input, input[type='search']")))
+        box.clear()
+        box.send_keys(text)
+        time.sleep(2.5)
 
 
 def set_table_filter(d, name, value):
-    """Isi filter select lewat JS (panel filter tidak perlu dibuka)."""
-    sel = wait(d).until(EC.presence_of_element_located(
-        (By.CSS_SELECTOR, f"select[wire\\:model*='tableFilters.{name}.value']")))
-    d.execute_script(
-        "arguments[0].value = arguments[1];"
-        "arguments[0].dispatchEvent(new Event('change', {bubbles: true}));", sel, value)
-    time.sleep(1.8)
+    """Isi filter tabel lewat Livewire dan tunggu sampai tabel selesai dirender ulang."""
+    if not _livewire_set_table(d, f"tableFilters.{name}.value", value):
+        sel = wait(d).until(EC.presence_of_element_located(
+            (By.ID, f"tableFilters.{name}.value")))
+        d.execute_script(
+            "arguments[0].value = arguments[1];"
+            "arguments[0].dispatchEvent(new Event('change', {bubbles: true}));", sel, value)
+        time.sleep(2.5)
 
 
 def row_xpath(text):
@@ -256,31 +345,77 @@ def wait_row_gone(d, text, t=None):
 
 def _action_xpath(words):
     cond = " or ".join(f"contains(normalize-space(.),'{w}')" for w in words)
-    return f".//*[self::a or self::button][{cond}]"
+    return f".//*[contains(@class,'fi-ta-actions')]//*[self::a or self::button][{cond}]"
 
 
 def row_has_action(d, text, words) -> bool:
     return len(find_row(d, text).find_elements(By.XPATH, _action_xpath(words))) > 0
 
 
+def _modal_open(d) -> bool:
+    for el in d.find_elements(By.CSS_SELECTOR, ".fi-modal-window"):
+        try:
+            if el.is_displayed():
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
 def click_row_action(d, text, words):
-    row = find_row(d, text)
-    btn = row.find_element(By.XPATH, _action_xpath(words))
-    d.execute_script("arguments[0].scrollIntoView({block:'center'})", btn)
-    btn.click()
+    def _do_click(drv):
+        row = drv.find_element(By.XPATH, row_xpath(text))
+        if not row.is_displayed():
+            return False
+        btn = row.find_element(By.XPATH, _action_xpath(words))
+        drv.execute_script("arguments[0].scrollIntoView({block:'center'})", btn)
+        try:
+            btn.click()
+        except StaleElementReferenceException:
+            return False
+        except Exception:  # noqa: BLE001
+            drv.execute_script("arguments[0].click()", btn)
+        return True
+
+    wait(d).until(_do_click)
+    if words in (DELETE_WORDS, VIEW_WORDS):
+        wait(d).until(_modal_open)
 
 
 def confirm_modal(d):
     def find(drv):
         return (first_displayed(drv, ".fi-modal-window button[type='submit']")
                 or first_displayed(drv, "[role='dialog'] button[type='submit']"))
-    wait(d).until(find).click()
+
+    btn = wait(d).until(find)
+    time.sleep(0.3)
+    try:
+        btn.click()
+    except Exception:  # noqa: BLE001
+        d.execute_script("arguments[0].click()", btn)
+    wait(d).until(lambda drv: not _modal_open(drv))
 
 
 def cancel_modal(d):
     xp = ("//div[contains(@class,'fi-modal-window')]//button[not(@type='submit')]"
           "[contains(normalize-space(.),'Cancel') or contains(normalize-space(.),'Batal')]")
-    wait(d).until(EC.element_to_be_clickable((By.XPATH, xp))).click()
+
+    def find(drv):
+        for el in drv.find_elements(By.XPATH, xp):
+            try:
+                if el.is_displayed() and el.is_enabled():
+                    return el
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    btn = wait(d).until(find)
+    time.sleep(0.3)
+    try:
+        btn.click()
+    except Exception:  # noqa: BLE001
+        d.execute_script("arguments[0].click()", btn)
+    wait(d).until(lambda drv: not _modal_open(drv))
 
 
 def modal_text(d) -> str:
@@ -290,10 +425,12 @@ def modal_text(d) -> str:
 
 def total_records(d) -> int:
     """Jumlah total data tabel dari teks 'Menampilkan 1 sampai 10 dari 25 hasil' (atau hitung baris)."""
-    for el in d.find_elements(By.CSS_SELECTOR, ".fi-ta-pagination, .fi-pagination-overview"):
-        nums = [int(n) for n in re.findall(r"\d+", el.text)]
-        if nums:
-            return max(nums)
+    for el in d.find_elements(By.CSS_SELECTOR, ".fi-pagination-overview, .fi-ta-pagination"):
+        m = re.search(r"(?:dari|of)\s+([\d.,]+)", el.text)
+        if m:
+            digits = re.sub(r"\D", "", m.group(1))
+            if digits:
+                return int(digits)
     return row_count(d)
 
 

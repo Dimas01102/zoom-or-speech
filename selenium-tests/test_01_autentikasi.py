@@ -90,9 +90,11 @@ def test_AUTH_11_login_dan_logout_tercatat_di_log_aktivitas(fresh_admin):
 def test_AUTH_12_login_gagal_tercatat_di_log_aktivitas(fresh_admin):
     sebelum = jelas.log_total(fresh_admin, "login_failed")
     fresh_admin.delete_all_cookies()
+    jelas.set_locale(fresh_admin, "id")
     jelas.login(fresh_admin, pwd="salah-total")
     jelas.wait_text(fresh_admin, "Login gagal", 40)
     jelas.clear_throttle()
     fresh_admin.delete_all_cookies()
+    jelas.set_locale(fresh_admin, "id")
     jelas.login_ok(fresh_admin)
     assert jelas.log_total(fresh_admin, "login_failed") == sebelum + 1
