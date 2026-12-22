@@ -32,6 +32,9 @@ class AppStrings {
   String get zoom => _en ? 'Zoom' : 'Zoom';
   String get zoomDesc => _en ? 'Enlarge the scanned text on screen.' : 'Perbesar teks hasil scan di layar.';
   String get suara => _en ? 'Voice' : 'Suara';
+  String get playLabel => _en ? 'Play' : 'Putar';
+  String get stopLabel => _en ? 'Stop' : 'Berhenti';
+  String get speedLabel => _en ? 'Speed' : 'Kecepatan';
   String get suaraDesc =>
       _en ? 'Listen to the scanned text read aloud.' : 'Dengarkan teks hasil scan dibacakan.';
 

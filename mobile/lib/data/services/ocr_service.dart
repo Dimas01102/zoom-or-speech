@@ -12,6 +12,7 @@ import 'image_enhancer.dart';
 import 'image_transform.dart';
 import 'jpeg_meta.dart';
 import 'ocr_refiner.dart';
+import 'word_corrector.dart';
 import 'text_layout.dart';
 
 /// Hasil satu percobaan OCR, dengan koordinat sudah dipetakan ke bidang yang
@@ -60,7 +61,7 @@ class _Variant {
 
 List<GlyphStack> _detectStacks(GrayImage g) => GlyphStackDetector.detect(g.pixels, g.width, g.height);
 
-/// OCR bertahap: foto asli lebih dulu, varian lain (diluruskan, dijernihkan,
+/// OCR bertahap foto asli lebih dulu, varian lain (diluruskan, dijernihkan,
 /// diperbesar, invert) hanya bila hasil belum memadai. Hasil digabung per kata,
 /// dikoreksi dengan kamus, lalu disusun oleh [TextLayoutAnalyzer].
 class OcrService {
@@ -75,11 +76,20 @@ class OcrService {
   /// Petunjuk bila tidak ada teks terbaca, berdasarkan kualitas gambar terukur.
   String? lastHint;
 
+  /// Memuat kamus lebih awal agar scan pertama tidak menunggu.
+  Future<void> warmUp() => _corrector.then((_) {});
+
   Future<WordCorrector?> _loadCorrector() async {
     try {
-      final id = await rootBundle.loadString('assets/dict/words_id.txt');
-      final en = await rootBundle.loadString('assets/dict/words_en.txt');
-      return WordCorrector.fromLists([id, en]);
+      final roots = await Future.wait([
+        rootBundle.loadString('assets/dict/words_id.txt'),
+        rootBundle.loadString('assets/dict/words_en.txt'),
+      ]);
+      final ranked = await Future.wait([
+        rootBundle.loadString('assets/dict/freq_id.txt'),
+        rootBundle.loadString('assets/dict/freq_en.txt'),
+      ]);
+      return WordCorrector.fromData(roots: roots.join('\n'), ranked: ranked);
     } catch (e) {
       debugPrint('OCR kamus tidak dapat dimuat: $e');
       return null;

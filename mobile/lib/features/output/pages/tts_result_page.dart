@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/localization/app_strings.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../data/repositories/api_repository.dart';
 import '../providers/tts_provider.dart';
@@ -69,6 +70,7 @@ class _TtsResultPageState extends ConsumerState<TtsResultPage> with WidgetsBindi
   Widget build(BuildContext context) {
     // Hanya pantau isSpeaking supaya halaman tidak rebuild tiap kecepatan berubah.
     final isSpeaking = ref.watch(ttsControllerProvider.select((s) => s.isSpeaking));
+    final t = ref.watch(appStringsProvider);
     final controller = ref.read(ttsControllerProvider.notifier);
 
     return Scaffold(
@@ -89,12 +91,14 @@ class _TtsResultPageState extends ConsumerState<TtsResultPage> with WidgetsBindi
               ResultIconButton(
                 icon: Icons.zoom_in,
                 tooltip: 'Pindah ke Zoom',
+                label: t.zoom,
                 size: 56,
                 onPressed: _switchToZoom,
               ),
               ResultIconButton(
                 icon: isSpeaking ? Icons.stop : Icons.play_arrow,
                 tooltip: isSpeaking ? 'Berhenti' : 'Putar',
+                label: isSpeaking ? t.stopLabel : t.playLabel,
                 size: 72,
                 filled: true,
                 onPressed: () => isSpeaking
@@ -104,6 +108,7 @@ class _TtsResultPageState extends ConsumerState<TtsResultPage> with WidgetsBindi
               ResultIconButton(
                 icon: Icons.speed,
                 tooltip: 'Kecepatan suara',
+                label: t.speedLabel,
                 size: 56,
                 onPressed: () => _showSpeedPicker(context, controller),
               ),

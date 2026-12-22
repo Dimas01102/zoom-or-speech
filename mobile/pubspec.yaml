@@ -80,6 +80,8 @@ flutter:
     - assets/logo.png
     - assets/dict/words_id.txt
     - assets/dict/words_en.txt
+    - assets/dict/freq_id.txt
+    - assets/dict/freq_en.txt
 
   fonts:
     - family: Poppins

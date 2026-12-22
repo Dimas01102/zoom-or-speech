@@ -18,7 +18,7 @@ final cameraServiceProvider = Provider<CameraService>((ref) {
 });
 
 final ocrServiceProvider = Provider<OcrService>((ref) {
-  final service = OcrService();
+  final service = OcrService()..warmUp();
   ref.onDispose(service.dispose);
   return service;
 });

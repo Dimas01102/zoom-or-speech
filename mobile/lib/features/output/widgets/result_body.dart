@@ -113,6 +113,7 @@ class ResultIconButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.label,
     this.size = 48,
     this.filled = false,
     this.color = AppColors.secondary,
@@ -120,6 +121,9 @@ class ResultIconButton extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
+
+  /// Teks yang ditampilkan di bawah ikon agar fungsinya jelas.
+  final String? label;
   final VoidCallback? onPressed;
   final double size;
   final bool filled;
@@ -127,7 +131,7 @@ class ResultIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    final button = Tooltip(
       message: tooltip,
       child: Semantics(
         button: true,
@@ -152,6 +156,27 @@ class ResultIconButton extends StatelessWidget {
         ),
       ),
     );
+
+    final text = label;
+    if (text == null) return button;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button,
+          const SizedBox(height: 4),
+          ExcludeSemantics(
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -171,7 +196,7 @@ class ResultControlBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: children,
           ),
         ),

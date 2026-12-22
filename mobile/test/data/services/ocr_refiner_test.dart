@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/data/services/ocr_models.dart';
 import 'package:mobile/data/services/ocr_refiner.dart';
+import 'package:mobile/data/services/word_corrector.dart';
 
 List<math.Point<double>> _rect(double x, double y, double w, double h) => [
       math.Point(x, y),
@@ -19,6 +20,9 @@ OcrLine _line(List<OcrWord> ws) => OcrLine(
       corners: _rect(ws.first.corners[0].x, ws.first.corners[0].y, 100, 10),
       words: ws,
     );
+
+WordCorrector _buildCorrector(List<String> lists) =>
+    WordCorrector.fromData(roots: '', ranked: lists);
 
 void main() {
   group('OcrVoting.merge', () {
@@ -78,10 +82,10 @@ void main() {
   });
 
   group('WordCorrector', () {
-    final corrector = WordCorrector.fromLists(['bahan\nsedang\n', 'kelas\n\n']);
+    final corrector = _buildCorrector(['bahan\nsedang\n', 'kelas\n\n']);
 
-    test('fromLists mengabaikan baris kosong dan spasi', () {
-      final c = WordCorrector.fromLists(['  bahan  \n\n']);
+    test('fromData mengabaikan baris kosong dan spasi', () {
+      final c = _buildCorrector(['  bahan  \n\n']);
       expect(c.correctWord(_w('b4han', 0.5)), 'bahan');
     });
 
@@ -130,10 +134,10 @@ void main() {
   });
 
   group('WordCorrector.correctLine', () {
-    final corrector = WordCorrector.fromLists(['bahan\nsedang\n']);
+    final corrector = _buildCorrector(['bahan\nsedang\n']);
 
     test('hanya kata berkeyakinan rendah yang dikoreksi', () {
-      final line = _line([_w('bahen', 0.5, x: 0), _w('sEdang', 0.95, x: 40)]);
+      final line = _line([_w('bahen', 0.5, x: 0), _w('sEdang', 0.97, x: 40)]);
       final r = corrector.correctLine(line);
       expect(r.words[0].text, 'bahan');
       expect(r.words[1].text, 'sEdang');
@@ -150,15 +154,14 @@ void main() {
       expect(corrector.correctLine(bare), same(bare));
     });
 
-    test('keyakinan null dilewati', () {
+    test('keyakinan null: kata tak dikenal tetap diperiksa', () {
       final w = OcrWord(text: 'bahen', corners: _rect(0, 0, 30, 10));
-      final line = _line([w]);
-      expect(corrector.correctLine(line), same(line));
+      expect(corrector.correctLine(_line([w])).text, 'bahan');
     });
   });
 
   group('WordCorrector.mergeFragments', () {
-    final corrector = WordCorrector.fromLists(['sedang\nkelas\n']);
+    final corrector = _buildCorrector(['sedang\nkelas\n']);
 
     test('potongan "Sed ang" digabung menjadi "Sedang"', () {
       final line = _line([_w('Sed', 0.9, x: 0), _w('ang', 0.9, x: 32)]);

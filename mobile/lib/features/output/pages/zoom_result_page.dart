@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/localization/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/result_body.dart';
 import 'tts_result_page.dart';
 
 /// Mode Zoom Foto asli ditampilkan dengan pinch to zoom
-class ZoomResultPage extends StatelessWidget {
+class ZoomResultPage extends ConsumerWidget {
   const ZoomResultPage({
     super.key,
     required this.recognizedText,
@@ -30,7 +32,8 @@ class ZoomResultPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(appStringsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Hasil Zoom')),
       body: Column(
@@ -49,6 +52,7 @@ class ZoomResultPage extends StatelessWidget {
               ResultIconButton(
                 icon: Icons.volume_up,
                 tooltip: 'Pindah ke Suara',
+                label: t.suara,
                 size: 72,
                 filled: true,
                 color: AppColors.secondary,
