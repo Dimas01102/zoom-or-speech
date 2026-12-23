@@ -23,11 +23,7 @@ class LoginPage extends ConsumerWidget {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // ignore: prefer_interpolation_to_compose_strings
-              debugPrint('DIAG loading=${state.isLoading} | media=${MediaQuery.of(context).size} | dpr=${MediaQuery.of(context).devicePixelRatio} | padding=${MediaQuery.of(context).padding} | viewPadding=${MediaQuery.of(context).viewPadding} | viewInsets=${MediaQuery.of(context).viewInsets} | colConstraints=$constraints');
-              return Column(
+          child: Column(
             children: [
               const Spacer(flex: 2),
               // Logo
@@ -64,8 +60,6 @@ class LoginPage extends ConsumerWidget {
               ],
               const Spacer(),
             ],
-            );
-            },
           ),
         ),
       ),

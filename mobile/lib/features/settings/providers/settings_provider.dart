@@ -19,28 +19,46 @@ class SettingsController extends StateNotifier<UserSetting> {
 
   final ApiRepository _api;
 
+  bool _dimuat = false;
+  // Pilihan pengguna yang dibuat saat load() masih berjalan tidak boleh
+  // ditimpa oleh nilai lama dari server.
+  bool _bahasaDiubah = false;
+  bool _kecepatanDiubah = false;
+
   Future<void> load() async {
     try {
       final setting = await _api.fetchUserSetting();
-      state = setting;
+      if (!mounted) return;
+      state = UserSetting(
+        bahasa: _bahasaDiubah ? state.bahasa : setting.bahasa,
+        kecepatanSuara: _kecepatanDiubah ? state.kecepatanSuara : setting.kecepatanSuara,
+      );
+      _dimuat = true;
     } catch (e, st) {
       debugPrint('SettingsController.load error: $e\n$st');
     }
   }
 
   Future<void> setBahasa(String bahasa) async {
+    _bahasaDiubah = true;
     state = state.copyWith(bahasa: bahasa);
     await _persist();
   }
 
   Future<void> setKecepatanSuara(double rate) async {
+    _kecepatanDiubah = true;
     state = state.copyWith(kecepatanSuara: rate);
     await _persist();
   }
 
   Future<void> _persist() async {
     try {
-      await _api.updateUserSetting(bahasa: state.bahasa, kecepatanSuara: state.kecepatanSuara);
+      // Sebelum data server termuat, kirim hanya kolom yang diubah pengguna
+      // supaya nilai default tidak menimpa pengaturan yang tersimpan.
+      await _api.updateUserSetting(
+        bahasa: _dimuat || _bahasaDiubah ? state.bahasa : null,
+        kecepatanSuara: _dimuat || _kecepatanDiubah ? state.kecepatanSuara : null,
+      );
     } catch (e, st) {
       debugPrint('SettingsController._persist error: $e\n$st');
     }

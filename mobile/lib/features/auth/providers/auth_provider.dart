@@ -46,14 +46,17 @@ class LoginController extends StateNotifier<LoginState> {
       if (user != null) {
         await _syncToBackend(user.displayName ?? 'Pengguna', user.email);
       }
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.message ?? 'Gagal login dengan Google.',
       );
     } catch (e, st) {
       debugPrint('signInWithGoogle error: $e\n$st');
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Terjadi kesalahan, coba lagi.',
@@ -66,9 +69,11 @@ class LoginController extends StateNotifier<LoginState> {
     try {
       await _authService.signInAsGuest();
       await _syncToBackend('Tamu', null);
+      if (!mounted) return;
       state = state.copyWith(isLoading: false);
     } catch (e, st) {
       debugPrint('continueAsGuest error: $e\n$st');
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Gagal masuk sebagai tamu, coba lagi.',

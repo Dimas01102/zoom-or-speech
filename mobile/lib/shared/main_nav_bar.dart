@@ -11,7 +11,12 @@ import 'tutorial_keys.dart';
 /// Tab aktif di MainShell
 class MainTabNotifier extends Notifier<int> {
   @override
-  int build() => 0;
+  int build() {
+    // Ganti akun / keluar -> kembali ke Beranda, supaya Tamu tidak mewarisi
+    // tab (mis. Riwayat) milik akun sebelumnya.
+    ref.watch(authStateProvider.select((a) => a.value?.uid));
+    return 0;
+  }
 
   void select(int index) => state = index;
 }

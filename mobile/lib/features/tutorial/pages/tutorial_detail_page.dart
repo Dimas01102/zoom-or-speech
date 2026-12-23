@@ -136,7 +136,7 @@ class TutorialDetailPage extends ConsumerWidget {
               ),
             const SizedBox(height: 14),
             Text(
-              konten.judul,
+              k.judul,
               style: const TextStyle(
                 fontSize: 30,
                 height: 1.15,

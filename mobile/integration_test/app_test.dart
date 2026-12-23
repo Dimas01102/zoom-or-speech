@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:mobile/data/repositories/api_repository.dart';
+import 'package:mobile/features/auth/providers/auth_provider.dart';
 import 'package:mobile/features/scan/pages/camera_permission_page.dart';
 import 'package:mobile/features/scan/pages/scan_page.dart';
+import 'package:mobile/features/settings/providers/settings_provider.dart';
 import 'package:mobile/features/tutorial/pages/tutorial_detail_page.dart';
 import 'package:mobile/firebase_options.dart';
 import 'package:mobile/main.dart';
@@ -26,8 +29,11 @@ Future<void> tunggu(WidgetTester tester, Finder finder, {Duration batas = const 
 }
 
 /// Menunggu salah satu finder mengembalikan indeks yang muncul.
-Future<int> tungguSalahSatu(WidgetTester tester, List<Finder> finders,
-    {Duration batas = const Duration(seconds: 40)}) async {
+Future<int> tungguSalahSatu(
+  WidgetTester tester,
+  List<Finder> finders, {
+  Duration batas = const Duration(seconds: 40),
+}) async {
   final akhir = DateTime.now().add(batas);
   while (DateTime.now().isBefore(akhir)) {
     await tester.pump(const Duration(milliseconds: 250));
@@ -98,6 +104,15 @@ void main() {
     await tunggu(tester, find.text('Lewati'));
 
     expect(find.text('Pindai teks apa saja'), findsOneWidget);
+
+    // Onboarding muncul sebelum /auth/login selesai. Tunggu sinkronisasinya
+    // supaya tidak ada pekerjaan yang tertinggal saat test berakhir.
+    final container = ProviderScope.containerOf(tester.element(find.byType(JelasApp)));
+    final akhir = DateTime.now().add(const Duration(seconds: 20));
+    while (container.read(loginControllerProvider).isLoading && DateTime.now().isBefore(akhir)) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(container.read(loginControllerProvider).isLoading, isFalse);
   });
 
   testWidgets('IT03 onboarding: Lanjut, Lanjut, Mulai -> Beranda', (tester) async {
@@ -161,7 +176,8 @@ void main() {
     expect(hasil, anyOf(0, 1));
     // Jika izin sudah diberikan, ScanPage terbuka
     if (hasil == 1) {
-      await tester.pageBack();
+      // ScanPage memakai IconButton sendiri, jadi tester.pageBack() tidak cocok.
+      await tester.tap(find.byIcon(Icons.arrow_back));
       await santai(tester, 1000);
     }
   });
@@ -258,15 +274,28 @@ void main() {
     await bukaBeranda(tester);
     await tester.tap(tabBar('Pengaturan'));
     await santai(tester);
-    final awal = tester.widget<Slider>(find.byType(Slider)).value;
 
+    // Simpan nilai asli di server supaya bisa dikembalikan persis.
+    var asli = 0.5;
     try {
+      asli = (await ApiRepository().fetchUserSetting()).kecepatanSuara;
+    } catch (e) {
+      debugPrint('IT12: gagal membaca pengaturan server: $e');
+    }
+
+    final controller = ProviderScope.containerOf(tester.element(find.byType(MainShell)))
+        .read(settingsControllerProvider.notifier);
+    try {
+      // Mulai dari 1x agar geser ke kiri pasti menurunkan nilai.
+      await controller.setKecepatanSuara(0.5);
+      await santai(tester);
+      final awal = tester.widget<Slider>(find.byType(Slider)).value;
+
       await tester.drag(find.byType(Slider), const Offset(-400, 0));
       await santai(tester, 1500);
       expect(tester.widget<Slider>(find.byType(Slider)).value, lessThan(awal));
     } finally {
-      // kembalikan ke posisi awal (indeks pilihan) dengan menggeser ke kanan lalu ke kiri secukupnya
-      await tester.drag(find.byType(Slider), const Offset(400, 0));
+      await controller.setKecepatanSuara(asli);
       await santai(tester, 1000);
     }
   });
