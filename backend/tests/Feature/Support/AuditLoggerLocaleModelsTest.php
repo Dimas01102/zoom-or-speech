@@ -64,8 +64,6 @@ class AuditLoggerLocaleModelsTest extends TestCase
 
     public function test_LC04_cookie_dipakai_saat_session_kosong(): void
     {
-        $this->disableCookieEncryption();
-
         $this->withCookie('app_locale', 'en')->get('/admin/login')->assertSee('lang="en"', false);
     }
 

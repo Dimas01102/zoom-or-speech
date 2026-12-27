@@ -39,10 +39,10 @@ class UserController extends Controller
     {
         $this->authorize('delete', $user);
 
-        $userId = $user->id_user;
         // Cascade ke user_setting lewat FK cascadeOnDelete di migration.
         $user->delete();
-        AuditLogger::log($userId, 'user_deleted');
+        // id_user null: baris user sudah dihapus, FK menolak ID lamanya.
+        AuditLogger::log(null, 'user_deleted');
 
         return response()->json(['success' => true]);
     }

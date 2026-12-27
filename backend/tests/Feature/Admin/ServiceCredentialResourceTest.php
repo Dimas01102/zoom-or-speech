@@ -75,7 +75,7 @@ class ServiceCredentialResourceTest extends TestCase
             $this->assertSame($namaAsli.' (uji)', $k->nama_layanan);
             $this->assertSame($statusAsli, $k->status); // field status disabled -> tidak ikut tersimpan
         } finally {
-            ServiceCredential::where('id_credential', $k->getKey())->update(['nama_layanan' => $namaAsli]);
+            ServiceCredential::where($k->getKeyName(), $k->getKey())->update(['nama_layanan' => $namaAsli]);
         }
     }
 

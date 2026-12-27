@@ -41,7 +41,7 @@ trait FakesFirebase
         $verified->shouldReceive('claims')
             ->andReturn(new DataSet(array_merge(['sub' => $uid], $claims), ''));
 
-        $this->firebase()->shouldReceive('verifyIdToken')->with($token)->andReturn($verified);
+        $this->firebase()->shouldReceive('verifyIdToken')->with($token, true)->andReturn($verified);
 
         return $token;
     }
@@ -50,7 +50,7 @@ trait FakesFirebase
     protected function firebaseRejectedToken(string $token = 'token-ditolak'): string
     {
         $this->firebase()->shouldReceive('verifyIdToken')
-            ->with($token)
+            ->with($token, true)
             ->andThrow(new RuntimeException('Token ditolak Firebase.'));
 
         return $token;

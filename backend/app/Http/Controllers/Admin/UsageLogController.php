@@ -22,14 +22,14 @@ class UsageLogController extends Controller
     public function destroy(UsageLog $usageLog)
     {
         $this->authorize('delete', UsageLog::class);
-        $usageLog->delete();
+        UsageLog::on('pgsql_admin')->whereKey($usageLog->getKey())->delete();
         return response()->json(['success' => true]);
     }
 
     public function purge()
     {
         $this->authorize('delete', UsageLog::class);
-        UsageLog::query()->delete();
+        UsageLog::on('pgsql_admin')->delete();
         return response()->json(['success' => true]);
     }
 }

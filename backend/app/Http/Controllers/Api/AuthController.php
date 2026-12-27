@@ -24,7 +24,7 @@ class AuthController extends Controller
         }
 
         try {
-            $verified = $firebaseAuth->verifyIdToken($token);
+            $verified = $firebaseAuth->verifyIdToken($token, true);
             $uid = $verified->claims()->get('sub');
         } catch (\Throwable $e) {
             AuditLogger::log(null, 'login_failed');
@@ -37,7 +37,7 @@ class AuthController extends Controller
         ]);
 
         try {
-            $user = User::firstOrCreate(
+            $user = User::on('pgsql_lansia')->firstOrCreate(
                 ['firebase_uid' => $uid],
                 ['tanggal_dibuat' => now(), 'username' => $data['username'], 'email' => $data['email'] ?? null],
             );

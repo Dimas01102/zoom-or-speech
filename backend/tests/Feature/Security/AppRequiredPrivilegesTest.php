@@ -31,8 +31,8 @@ class AppRequiredPrivilegesTest extends TestCase
             'API: ubah pengaturan' => ['svc_lansia', 'user_setting', 'UPDATE'],
             'AuditLogger: tulis log' => ['svc_lansia', 'usage_logs', 'INSERT'],
             'Panel: daftar & widget log (model UsageLog memakai pgsql_lansia)' => ['svc_lansia', 'usage_logs', 'SELECT'],
-            'Panel: hapus log (UsageLog::delete memakai pgsql_lansia)' => ['svc_lansia', 'usage_logs', 'DELETE'],
-            'Panel: hapus pengaturan pengguna (UserSetting::delete memakai pgsql_lansia)' => ['svc_lansia', 'user_setting', 'DELETE'],
+            'Panel & API admin: hapus log (memakai pgsql_admin)' => ['svc_admin', 'usage_logs', 'DELETE'],
+            'Panel: hapus pengaturan pengguna (memakai pgsql_admin)' => ['svc_admin', 'user_setting', 'DELETE'],
             // ---- svc_admin (panel admin)
             'Panel: kelola admin' => ['svc_admin', 'admin', 'SELECT'],
             'Panel: tambah admin' => ['svc_admin', 'admin', 'INSERT'],

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('auth/login', [AuthController::class, 'syncLogin'])->middleware('throttle:10,1');
 
-Route::middleware('auth:user')->group(function () {
+Route::middleware(['auth:user', 'throttle:30,1'])->group(function () {
     Route::get('history', [HistoryController::class, 'index']);
     Route::post('history', [HistoryController::class, 'store']);
     Route::delete('history/{history}', [HistoryController::class, 'destroy']);

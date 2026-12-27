@@ -32,7 +32,7 @@ class AppServiceProvider extends ServiceProvider
             }
 
             try {
-                $verified = app(FirebaseAuth::class)->verifyIdToken($token);
+                $verified = app(FirebaseAuth::class)->verifyIdToken($token, true);
                 $claims = $verified->claims();
                 $uid = $claims->get('sub');
                 // Token Google membawa email & name, token tamu (anonymous/guest) tidak.
