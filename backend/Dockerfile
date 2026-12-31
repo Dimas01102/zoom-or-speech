@@ -32,7 +32,15 @@ RUN sed -i 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available
 # Agar Apache bisa membaca Secret File Render (grup 1000)
 RUN groupadd -f -g 1000 render && usermod -aG 1000 www-data
 
-# Render memberi nomor port lewat $PORT
-CMD sed -i "s/Listen 80/Listen ${PORT:-10000}/" /etc/apache2/ports.conf \
+EXPOSE 10000
+
+# Buat firebase.json dari environment variable, lalu jalankan Apache
+CMD if [ -n "$FIREBASE_JSON_BASE64" ]; then \
+      mkdir -p /etc/secrets \
+      && echo "$FIREBASE_JSON_BASE64" | base64 -d > /etc/secrets/firebase.json \
+      && chgrp www-data /etc/secrets/firebase.json \
+      && chmod 640 /etc/secrets/firebase.json; \
+    fi \
+    && sed -i "s/Listen 80/Listen ${PORT:-10000}/" /etc/apache2/ports.conf \
     && sed -i "s/:80>/:${PORT:-10000}>/" /etc/apache2/sites-available/000-default.conf \
     && apache2-foreground
