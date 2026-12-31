@@ -30,3 +30,7 @@ yarn-error.log
 /storage/app/firebase/
 *.tar
 /jelas-docker-bundle.zip
+
+.env.neon
+firebase.json
+*firebase*adminsdk*.json

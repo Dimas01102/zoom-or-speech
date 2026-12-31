@@ -18,7 +18,7 @@ String get kApiBaseUrl {
   return 'http://localhost:8000/api';
 }
 
-const _kTimeout = Duration(seconds: 10);
+const _kTimeout = Duration(seconds: 75);
 
 class ApiClient {
   /// [httpClient] dan [tokenProvider] bisa disuntik (dipakai test). Tanpa

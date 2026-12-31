@@ -11,7 +11,7 @@ class AdminSeeder extends Seeder
     {
         Admin::updateOrCreate(
             ['username' => 'admin'],
-            ['password' => bcrypt('admin123')],
+            ['password' => bcrypt(env('ADMIN_PASSWORD', 'admin123'))],
         );
     }
 }
